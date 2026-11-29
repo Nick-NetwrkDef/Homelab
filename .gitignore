@@ -1,0 +1,69 @@
+# Local deployment configuration and credentials
+.env
+.env.*
+!.env.example
+*.local.yml
+*.local.yaml
+*.local.json
+*.local.toml
+*.local.conf
+secrets/
+private/
+
+# Ansible
+/ansible/inventories/local/
+*.retry
+.vault_pass
+.vault-password
+vault-password.txt
+*.vault-pass
+
+# OpenTofu / Terraform (keep dependency lock files tracked)
+.terraform/
+.terraform.d/
+.terraformrc
+terraform.rc
+.tofurc
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
+
+# Kubernetes credentials and local deployment overlays
+.kube/
+kubeconfig
+kubeconfig.yaml
+kubeconfig.yml
+*.kubeconfig
+/kubernetes/overlays/local/
+
+# Private keys and credential stores
+.ssh/
+*.key
+*.pem
+*.p12
+*.pfx
+*.ppk
+*.agekey
+*.kdbx
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+id_ecdsa_sk
+id_ed25519_sk
+
+# Local development
+.venv/
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+.DS_Store
+
+# Local secret-scanning output
+gitleaks-report.*

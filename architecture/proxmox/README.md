@@ -1,0 +1,202 @@
+# Proxmox architecture
+
+Proxmox VE is the virtualization layer of the homelab. It runs directly on three physical machines and provides a common environment for virtual machines and Linux containers. Applications run inside these guests so that the physical hosts can remain focused on virtualization, networking and storage.
+
+The reason for using Proxmox is to separate the lifecycle of an application from the machine it runs on. A development environment can be rebuilt, a container can be restored onto another host, and a Kubernetes node can be provisioned without reinstalling the physical server or interfering with unrelated workloads.
+
+As of November 28, 2026, the three hosts have been installed and standardized. The original desktop runs the existing workloads, while the two ThinkCentres are available for expansion. The hosts are still standalone. The cluster transport network has been configured and tested, but the Proxmox cluster itself has not been created.
+
+The [network architecture](../network/README.md) explains the UniFi VLANs and firewall boundaries in more detail. This document focuses on how Proxmox uses that infrastructure. The addresses in the tables and diagrams are illustrative and do not represent the live host inventory.
+
+## Physical infrastructure
+
+The homelab consists of an existing desktop and two Lenovo ThinkCentre M75q Gen 2 mini PCs. The desktop has more memory, a larger SSD and an NVIDIA GPU, which makes it better suited to development and future GPU-dependent workloads. The ThinkCentres provide additional compute capacity and allow workloads to be distributed across separate physical machines.
+
+| Host | Processor | Cores / threads | RAM | NVMe SSD |
+| --- | --- | --- | --- | --- |
+| `server` | Intel Core i5-11400F | 6 / 12 | 32 GB | 500 GB |
+| `pve-01` | AMD Ryzen 5 PRO 5650GE | 6 / 12 | 16 GB | 256 GB |
+| `pve-02` | AMD Ryzen 5 PRO 5650GE | 6 / 12 | 16 GB | 256 GB |
+| Total | Mixed Intel and AMD | 18 / 36 | 64 GB | Approximately 1 TB |
+
+These are combined hardware capacities. Memory, CPU and local disk space still belong to the individual machines. A VM cannot use the unused memory of another host simply because the two hosts belong to the same cluster.
+
+There is also a consequence to using different processor vendors. Intel and AMD hosts can participate in the same Proxmox cluster, but live VM migration between the two vendors is not a supported configuration. Workload placement and future failover decisions need to account for that difference.
+
+## How virtualization is organized
+
+Proxmox VE uses Debian as its operating system and provides two ways to run guests.
+
+| Guest type | How it works | Role in the homelab |
+| --- | --- | --- |
+| QEMU/KVM virtual machine | Runs a separate guest kernel and operating system using hardware virtualization. | Development environments, backup infrastructure and future Kubernetes nodes. |
+| LXC container | Uses Linux namespaces and cgroups while sharing the Proxmox host's kernel. | Lightweight Linux workloads such as Hermes and the LLM container. |
+
+VMs are useful when a workload needs its own kernel, a different operating system or a more isolated execution environment. LXC containers generally use fewer resources, but sharing the host kernel introduces a different security boundary. Unprivileged containers are preferred where the application supports them.
+
+Docker and K3s belong inside guests rather than directly on the hypervisor. This keeps application packages, dependencies and container networking separate from the system responsible for running the VMs.
+
+### Diagram 1: physical hosts and workloads
+
+```mermaid
+flowchart TB
+    switch["UniFi managed switch"]
+    switch --- desktop
+    switch --- mini1
+    switch --- mini2
+
+    subgraph desktop["server | Desktop"]
+        pve0["Proxmox VE"]
+        pve0 --> dev["VM: dev-workstation"]
+        pve0 --> pbs["VM: Proxmox Backup Server"]
+        pve0 --> hermes["LXC: hermes-2"]
+        pve0 --> llm["LXC: llm"]
+    end
+
+    subgraph mini1["pve-01 | ThinkCentre"]
+        pve1["Proxmox VE"]
+        pve1 --> empty1["Available for new guests"]
+    end
+
+    subgraph mini2["pve-02 | ThinkCentre"]
+        pve2["Proxmox VE"]
+        pve2 --> empty2["Available for new guests"]
+    end
+```
+
+This is the current workload placement, not the final distribution. The LLM container is currently stopped. The ThinkCentres have no permanent guests, and no workloads have been migrated as part of the host standardization.
+
+## Host configuration
+
+Before introducing clustering, all three hosts were brought to the same software baseline. At the time of validation, each was running Proxmox VE 9 on Debian 13. All hosts were standardized on the same Proxmox and kernel baseline.
+
+| Configuration | Design |
+| --- | --- |
+| Package repositories | Debian stable and security repositories, plus the Proxmox no-subscription repository. Enterprise repositories are disabled because these hosts do not have subscriptions. |
+| Software updates | Each host maintains its own packages and kernel. All three were updated and rebooted before clustering. |
+| Time synchronization | Chrony keeps the host clocks synchronized. |
+| Name resolution | The UniFi gateway provides DNS. Local host entries map all three node names to their Management addresses. |
+| Hardware health | NVMe SMART data, LVM-thin utilization and CPU microcode were checked on each host. |
+
+The correct Intel or AMD microcode package is installed on each machine, and all three SSDs passed their SMART health assessments. SSD wear and NVMe error counters are part of the hardware health checks.
+
+Firmware maintenance and IOMMU validation are separate from the initial cluster deployment. GPU passthrough will require its own hardware and virtualization checks.
+
+Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem after the nodes are joined. Cluster-wide access management is a separate phase of the implementation roadmap. This avoids duplicating configuration on standalone hosts when joining the cluster will replace their Proxmox configuration.
+
+## Storage architecture
+
+Each host currently uses its own NVMe SSD. Proxmox divides that disk into operating system storage and a separate LVM-thin pool for guest disks.
+
+| Storage ID | Backend | What it holds |
+| --- | --- | --- |
+| `local` | Directory storage on the host root filesystem | ISO images, container templates and other supported files, including local backup archives when used. |
+| `local-lvm` | LVM-thin block storage | VM virtual disks and LXC root filesystems. |
+| `pbs-wasabi` | Proxmox Backup Server storage | Backup snapshots written to the Wasabi-backed datastore. |
+
+The desktop has approximately 338 GiB of LVM-thin capacity, and each ThinkCentre has approximately 141 GiB. Thin provisioning allocates physical storage as guest data is written, rather than immediately consuming the entire virtual disk size. Both data and metadata utilization need to be monitored because exhausting either can affect guests using that pool.
+
+The local storage IDs will remain consistent across the hosts, but the underlying disks are independent. A cluster does not turn three LVM-thin pools into shared storage. Moving a guest to another host requires transferring its disks or restoring a backup unless another storage mechanism has been configured.
+
+Local backup archives previously occupied approximately 60 GiB of the desktop's root filesystem. They were removed after current application backups were verified and a restore was tested. Routine application backups now go to PBS rather than accumulating on the same disk as the hypervisor.
+
+## How Proxmox uses the network
+
+Each host has a static address on Management VLAN 10. The physical Ethernet interface, `nic0`, is attached to a VLAN-aware Linux bridge called `vmbr0`. The UniFi switch port treats Management as its native, untagged network. Proxmox can assign VLAN tags to the network interfaces of individual guests without moving the host itself off Management.
+
+A second host interface, `vmbr0.110`, carries tagged traffic on Cluster Transport VLAN 110. It has a static address and no default gateway because the intended Corosync peers are on the same subnet. The Management interface retains the default gateway for routed traffic.
+
+| Host | Management address | Cluster Transport address |
+| --- | --- | --- |
+| `server` | `10.200.10.13/24` | `10.200.110.13/24` |
+| `pve-01` | `10.200.10.14/24` | `10.200.110.14/24` |
+| `pve-02` | `10.200.10.15/24` | `10.200.110.15/24` |
+
+### Diagram 2: logical networks on the desktop
+
+```mermaid
+flowchart TB
+    sw["UniFi switch port<br/>Native Management 10, tagged guest and transport VLANs"]
+    sw --- nic["nic0"]
+    nic --- bridge["vmbr0<br/>VLAN-aware Linux bridge"]
+    bridge -->|"Untagged"| management["Host management<br/>10.200.10.13"]
+    bridge -->|"VLAN 110"| transport["vmbr0.110<br/>10.200.110.13"]
+    bridge -->|"VLAN 60"| services["Services<br/>dev-workstation and Hermes"]
+    bridge -->|"VLAN 70"| storage["Storage<br/>PBS"]
+```
+
+The same host-side bridge and transport interface design is in place on the ThinkCentres. Their physical network connections must allow the VLANs used by whichever guests are placed on them.
+
+The separate transport VLAN provides a distinct network for cluster coordination. It does not provide a separate cable, switch or guaranteed bandwidth. All three hosts still depend on the same switching infrastructure, and heavy traffic on a shared NIC could affect cluster communication.
+
+The UniFi firewall controls routed connections between VLANs. A specific policy allows the Proxmox hosts to reach PBS over TCP 8007 and permits the associated return traffic. The rest of the firewall boundaries are described in the network architecture document. Same-VLAN traffic does not normally cross the gateway, so host-level firewalls and service authentication remain relevant.
+
+## Backup and recovery
+
+Proxmox Backup Server (PBS) runs as a VM on the desktop and uses Wasabi S3 object storage as the backend for its datastore. PBS has a 32 GiB operating system disk and a 64 GiB local cache disk for the S3 datastore. Both virtual disks are on the desktop, but backup data is stored through the S3 backend.
+
+### Diagram 3: backup and recovery paths
+
+```mermaid
+flowchart LR
+    source["Application VMs and LXCs<br/>server"] -->|"Backup, TCP 8007"| pbs["PBS VM<br/>Storage VLAN 70"]
+    pbs <-->|"Local cache"| cache["64 GiB cache disk"]
+    pbs <-->|"S3 API"| wasabi["Wasabi object storage"]
+    pbs -->|"Test restore"| target["pve-01<br/>Isolated temporary LXC"]
+```
+
+PBS handles backup snapshots, deduplication and integrity verification. The cache disk is not the capacity of the Wasabi bucket. The backup system also gives us a recovery path that does not require the original application guest to remain available.
+
+Application VMs and LXCs use scheduled snapshot-mode backups. Backup infrastructure requires a separate recovery strategy so recovering PBS does not depend on the PBS installation being recovered.
+
+All three current application workloads were backed up and verified before clustering. A backup of Hermes was restored onto `pve-01` as a temporary container. Its network interface and TUN device were removed before it was started to prevent duplicate addresses, remote-access identities or automated agent activity. The restored operating system booted, and the user account, application files and service definition were present. The temporary container was removed after the test.
+
+The restore test established that a guest can be recovered onto another physical host through the existing PBS installation. It did not test the application's live integrations or the recovery of PBS itself after losing the original desktop.
+
+Recovery planning includes independent copies of infrastructure configuration, encryption, retention appropriate to recovery objectives and regular restore testing. The guest restore test validates one part of that design; it does not establish that every infrastructure failure scenario has been tested.
+
+## Proxmox cluster design
+
+The next step is to connect the three standalone hosts into a Proxmox cluster. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
+
+The cluster will be created on the desktop because it already contains the guest definitions and storage configuration. The two ThinkCentres will then join as empty hosts and inherit that configuration. The desktop will not be a permanent master once the cluster is formed.
+
+### Diagram 4: planned cluster communication
+
+```mermaid
+flowchart TB
+    subgraph cluster["Planned Proxmox cluster"]
+        a["server<br/>1 vote"]
+        b["pve-01<br/>1 vote"]
+        c["pve-02<br/>1 vote"]
+        a <-->|"Corosync / KNET"| b
+        b <-->|"Corosync / KNET"| c
+        c <-->|"Corosync / KNET"| a
+    end
+    transport["Cluster Transport VLAN 110<br/>Single logical link per host"]
+    config["pmxcfs<br/>Replicated Proxmox configuration"]
+    a --- transport
+    b --- transport
+    c --- transport
+    cluster --> config
+```
+
+Corosync will use the explicit addresses on Cluster Transport VLAN 110. Management addresses will continue to be used for administrative access. The transport network has been configured and connectivity tested, but Corosync membership and quorum have not yet been initialized or validated.
+
+Each member will have one vote, so the three-node cluster requires two votes for quorum. If one member becomes unavailable, the other two can continue making cluster configuration changes. If only one member remains, pmxcfs becomes read-only to prevent conflicting changes. Existing non-HA guests may continue running, subject to the state of their host and storage.
+
+A cluster provides centralized management and a way to coordinate decisions across the hosts. It does not automatically replicate guest disks or restart failed workloads. Proxmox HA and shared or replicated storage are outside the initial cluster implementation. The single physical network path on each host also limits how much network failure the cluster can tolerate.
+
+## Relationship to Kubernetes
+
+K3s is planned to run in VMs provisioned on Proxmox, with its node interfaces on Kubernetes VLAN 50. Proxmox will be responsible for the VM lifecycle and the physical compute resources, while Kubernetes will manage containerized applications inside those VMs.
+
+Corosync coordinates the hypervisor cluster. A future highly available K3s control plane will have its own distributed datastore and quorum through embedded etcd. Cilium is planned for pod networking and network policy, and Hubble for observing workload traffic. These components operate at different layers and do not replace Corosync.
+
+The immediate scope of the Proxmox design is a healthy three-node virtualization cluster with centralized management and tested connectivity. Kubernetes, automated provisioning, shared storage and HA can be evaluated against that foundation without changing the role of the hypervisors.
+
+## References
+
+- [Homelab network architecture](../network/README.md)
+- [Proxmox VE administration guide](https://pve.proxmox.com/pve-docs/pve-admin-guide.html)
+- [Proxmox Backup Server documentation](https://pbs.proxmox.com/docs/)

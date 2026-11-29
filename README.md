@@ -1,0 +1,67 @@
+# Homelab
+
+I am building this homelab to run my own applications and develop a better understanding of infrastructure, distributed systems, cybersecurity and automation. The goal is to have an environment where I can provision isolated workloads, deploy software and test security tools without having to configure the underlying infrastructure for every new project.
+
+The repository documents the architecture, the reasoning behind design decisions and the infrastructure code as it is introduced. Network addresses and other deployment-specific examples in this repository are illustrative. Actual inventories, credentials and infrastructure state are kept outside version control.
+
+## Architecture overview
+
+The physical environment consists of a desktop, two Lenovo ThinkCentres, UniFi networking equipment and a QNAP NAS. Proxmox VE runs on the three compute hosts, with a combined 18 CPU cores, 36 threads and 64 GB of RAM.
+
+The intended architecture separates physical infrastructure, virtualization and application orchestration. UniFi manages the physical network and VLAN boundaries, Proxmox manages virtual infrastructure, and K3s will manage containerized applications. Ansible, OpenTofu and cloud-init will automate different parts of the infrastructure.
+
+```mermaid
+flowchart TB
+    network["UniFi<br/>Routing, VLANs and firewall"]
+    proxmox["Proxmox VE<br/>Three hosts, Corosync cluster planned"]
+    guests["Virtual machines and LXCs"]
+    k3s["K3s and etcd<br/>Planned Kubernetes cluster"]
+    apps["Applications and services"]
+    security["Cilium and Hubble<br/>Planned workload networking and visibility"]
+    automation["Ansible, OpenTofu and cloud-init<br/>Planned infrastructure automation"]
+    pbs["Proxmox Backup Server"]
+    wasabi["Wasabi object storage"]
+
+    network --> proxmox
+    proxmox --> guests
+    guests --> k3s
+    guests -->|"Standalone workloads"| apps
+    k3s --> apps
+    k3s --- security
+    automation -.-> proxmox
+    automation -.-> guests
+    guests -->|"Workload backups"| pbs
+    pbs --> wasabi
+```
+
+The diagram shows the intended design. The physical network, standalone hypervisors and workload backups are in use. Clustering, infrastructure automation and Kubernetes have not yet been implemented.
+
+## Implementation roadmap
+
+| Phase | Status | Implementation and purpose |
+| --- | --- | --- |
+| 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, and verify workload backups and recovery. This provides a known baseline before introducing clustering. |
+| 2. Proxmox cluster creation and validation | **Next** | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
+| 3. Cluster security and management | Planned | Configure centralized users, MFA, RBAC, firewall policies, API access and backup management. Address infrastructure recovery and backup retention before expanding the environment. |
+| 4. Infrastructure provisioning | Planned | Use OpenTofu to provision VMs and containers through the Proxmox API, cloud-init to initialize supported guests, and Ansible to configure operating systems and services. Keep credentials and infrastructure state separate from the repository. |
+| 5. Kubernetes deployment | Planned | Provision K3s node VMs and automate their configuration with Ansible. Work toward a three-node control plane using embedded etcd, with Cilium introduced as the cluster's CNI. |
+| 6. Kubernetes networking and security | Planned | Configure Cilium network policies and Hubble observability to control and understand workload communication. Evaluate Tetragon for runtime security and establish the monitoring needed to operate the cluster. |
+| 7. Application and service deployment | Planned | Deploy NetworkWatch, n8n, AI agents and supporting services such as DNS. Use Kubernetes or standalone guests according to the workload's requirements, with repeatable deployments and appropriate access controls and backups. |
+
+## Current state
+
+As of November 28, 2026, Phase 1 is complete. All three Proxmox hosts have been standardized, the Management and Cluster Transport networks have been tested, and application backups to PBS and Wasabi have been verified. A container restore onto a second physical host was also tested.
+
+The next task is to introduce Ansible and use it to create the Proxmox cluster. The existing manual infrastructure configuration will remain in place. Ansible will validate that configuration before making cluster changes rather than rebuild the hosts.
+
+Shared storage, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
+
+## Documentation
+
+| Document | Scope |
+| --- | --- |
+| [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
+| [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the planned Corosync cluster. |
+| [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
+
+Implementation code and operational documentation will be added to this repository as each phase is completed.
