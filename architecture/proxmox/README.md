@@ -4,7 +4,7 @@ Proxmox VE is the virtualization layer of the homelab. It runs directly on three
 
 The reason for using Proxmox is to separate the lifecycle of an application from the machine it runs on. A development environment can be rebuilt, a container can be restored onto another host, and a Kubernetes node can be provisioned without reinstalling the physical server or interfering with unrelated workloads.
 
-As of November 28, 2026, the three hosts have been installed and standardized. The original desktop runs the existing workloads, while the two ThinkCentres are available for expansion. The hosts are still standalone. The cluster transport network has been configured and tested, but the Proxmox cluster itself has not been created.
+The three hosts have been installed and standardized. The original desktop runs the existing workloads, while the two ThinkCentres are available for expansion. The hosts are still standalone. The cluster transport network has been configured and tested, but the Proxmox cluster itself has not been created.
 
 The [network architecture](../network/README.md) explains the UniFi VLANs and firewall boundaries in more detail. This document focuses on how Proxmox uses that infrastructure. The addresses in the tables and diagrams are illustrative and do not represent the live host inventory.
 
@@ -98,6 +98,8 @@ The desktop has approximately 338 GiB of LVM-thin capacity, and each ThinkCentre
 
 The local storage IDs will remain consistent across the hosts, but the underlying disks are independent. A cluster does not turn three LVM-thin pools into shared storage. Moving a guest to another host requires transferring its disks or restoring a backup unless another storage mechanism has been configured.
 
+The QNAP NAS now provides a separate NFSv4.1 export intended for ISO images and LXC templates. Shared read and write access was verified from all three hosts using temporary mounts. Permanent storage registration is deferred until the cluster is created, and guest disks will remain on local SSDs. See the [storage architecture](../storage/README.md) for the NAS design and its access controls.
+
 Local backup archives previously occupied approximately 60 GiB of the desktop's root filesystem. They were removed after current application backups were verified and a restore was tested. Routine application backups now go to PBS rather than accumulating on the same disk as the hypervisor.
 
 ## How Proxmox uses the network
@@ -185,7 +187,7 @@ Corosync will use the explicit addresses on Cluster Transport VLAN 110. Manageme
 
 Each member will have one vote, so the three-node cluster requires two votes for quorum. If one member becomes unavailable, the other two can continue making cluster configuration changes. If only one member remains, pmxcfs becomes read-only to prevent conflicting changes. Existing non-HA guests may continue running, subject to the state of their host and storage.
 
-A cluster provides centralized management and a way to coordinate decisions across the hosts. It does not automatically replicate guest disks or restart failed workloads. Proxmox HA and shared or replicated storage are outside the initial cluster implementation. The single physical network path on each host also limits how much network failure the cluster can tolerate.
+A cluster provides centralized management and a way to coordinate decisions across the hosts. It does not automatically replicate guest disks or restart failed workloads. Proxmox HA and shared or replicated guest disks are outside the initial cluster implementation. The single physical network path on each host also limits how much network failure the cluster can tolerate.
 
 ## Relationship to Kubernetes
 
@@ -193,7 +195,7 @@ K3s is planned to run in VMs provisioned on Proxmox, with its node interfaces on
 
 Corosync coordinates the hypervisor cluster. A future highly available K3s control plane will have its own distributed datastore and quorum through embedded etcd. Cilium is planned for pod networking and network policy, and Hubble for observing workload traffic. These components operate at different layers and do not replace Corosync.
 
-The immediate scope of the Proxmox design is a healthy three-node virtualization cluster with centralized management and tested connectivity. Kubernetes, automated provisioning, shared storage and HA can be evaluated against that foundation without changing the role of the hypervisors.
+The immediate scope of the Proxmox design is a healthy three-node virtualization cluster with centralized management and tested connectivity. Permanent registration of the NFS library, Kubernetes, automated provisioning and HA can be addressed against that foundation without changing the role of the hypervisors.
 
 ## References
 
