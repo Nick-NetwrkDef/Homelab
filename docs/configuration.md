@@ -51,3 +51,31 @@ git diff --cached
 ```
 
 Secret scanning is a separate control. Before public release, scan the clean repository's complete reachable history and working tree with Gitleaks, then review the files manually for deployment-specific information that a credential scanner may not detect. A public release must not carry the original private repository's commit history, pull requests or other private metadata.
+
+## Secret scanning
+
+Gitleaks checks for credentials before commits and through GitHub Actions.
+
+### Local pre-commit hook
+
+Install Gitleaks on the development workstation and enable the tracked Git hook:
+
+`git config --local core.hooksPath .githooks`
+
+Verify the hook:
+
+`git hook run pre-commit`
+
+The hook scans staged changes and rejects the commit if Gitleaks detects a secret or cannot complete the scan. Each new clone must enable the hook locally.
+
+### Continuous integration
+
+The GitHub Actions secret-scanning workflow runs on pushes and pull requests and can also be triggered manually. It retrieves the complete Git history and scans reachable commits.
+
+The workflow pins the checkout action and verifies the Gitleaks release checksum before execution.
+
+### Handling findings
+
+Investigate findings before committing or merging changes. If an actual credential has been exposed, revoke or rotate it and address any affected Git history.
+
+Secret scanning does not replace manual review of infrastructure configuration or deployment-specific information.

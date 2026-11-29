@@ -1,0 +1,12 @@
+#!/bin/sh
+
+set -eu
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+	echo "Gitleaks is required. Install it before comitting." >&2
+	exit 1
+fi
+
+echo "Scanning staged changes for secrets..."
+
+exec gitleaks protect --staged --redact
