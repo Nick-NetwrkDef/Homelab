@@ -23,6 +23,7 @@ flowchart TB
     hosts --> compute["K3s node VMs<br/>Kubernetes VLAN 50 (planned)"]
     hosts --> services["Development and automation guests<br/>Services VLAN 60"]
     hosts --> backups["Backup guests<br/>Storage VLAN 70"]
+    switching --> nas["QNAP NAS<br/>Storage VLAN 70"]
 
     switching --> ap["U7 Lite access point<br/>Management VLAN 10"]
     ap --> trusted["Approved client devices<br/>Trusted VLAN 90"]
@@ -46,7 +47,7 @@ Each VLAN has a job. This is more useful than creating a separate VLAN for every
 | 40 | VPN | `10.200.40.0/24` | Existing legacy network whose role and dependencies must be reviewed before changing it. |
 | 50 | Kubernetes | `10.200.50.0/24` | Planned K3s control-plane and worker VM interfaces. |
 | 60 | Services | `10.200.60.0/24` | Development VMs, Hermes, the Raspberry Pi, DNS and other supporting applications. |
-| 70 | Storage | `10.200.70.0/24` | Proxmox Backup Server and future NAS or storage endpoints. |
+| 70 | Storage | `10.200.70.0/24` | Proxmox Backup Server, the QNAP NAS and future storage endpoints. |
 | 80 | Security Lab | `10.200.80.0/24` | Isolated scanning tools, test targets and security experiments. |
 | 90 | Trusted Devices | `10.200.90.0/24` | Personal laptop, phone and other approved client devices. |
 | 100 | IoT | `10.200.100.0/24` | Smart devices that should not share access with infrastructure administration. |
@@ -73,6 +74,7 @@ For example, the Proxmox host needs to connect to Proxmox Backup Server to write
 | --- | --- | --- |
 | Designated admin laptop to Proxmox management | Allow approved management ports | The operator needs to administer the host. |
 | Proxmox host to Proxmox Backup Server | Allow backup service connections | The host needs to send backups to Storage. |
+| Authorized Proxmox hosts to NAS | Allow NFSv4.1 connections | The hosts need shared access to installation media and templates. |
 | Trusted devices to approved service dashboards | Allow required application ports | Users need services, not unrestricted server access. |
 | Services or Kubernetes to DNS and required storage | Allow documented dependencies | Applications need infrastructure to run. |
 | Guest or IoT to Management | Deny by default | These devices have no general reason to manage infrastructure. |
@@ -124,7 +126,9 @@ Enterprise Wi-Fi authentication can assign a VLAN through RADIUS independently o
 
 Proxmox Backup Server belongs to Storage VLAN 70. Proxmox connects to it across the gateway using the backup service rather than treating the backup system as another management workstation. PBS connectivity, application backups and a guest restore have been tested. The [Proxmox architecture](../proxmox/README.md#backup-and-recovery) describes the recovery design.
 
-This separation limits who can reach the backup interface. It does **not** make backups independent of the hardware they run on. If a backup VM and its underlying datastore share the same failed physical host, a VLAN will not recover them. Storage design still needs independent backup copies, suitable retention and periodic restore testing.
+The QNAP NAS also belongs to Storage VLAN 70. Its NFS export is restricted to the Proxmox hosts through UniFi, QuFirewall and NFS host permissions. Connectivity and shared file access have been verified, but permanent Proxmox storage registration will take place after clustering. The [storage architecture](../storage/README.md) explains how the NAS handles file storage, snapshots and its own off-site backups.
+
+This separation limits who can reach storage and backup interfaces. It does **not** make backups independent of the hardware they run on. If a backup VM and its underlying datastore share the same failed physical host, a VLAN will not recover them. Storage design still needs independent backup copies, suitable retention and periodic restore testing.
 
 ## Kubernetes adds another networking layer
 
