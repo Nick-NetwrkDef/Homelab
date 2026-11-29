@@ -20,6 +20,7 @@ flowchart TB
     security["Cilium and Hubble<br/>Planned workload networking and visibility"]
     automation["Ansible, OpenTofu and cloud-init<br/>Planned infrastructure automation"]
     pbs["Proxmox Backup Server"]
+    nas["QNAP NAS<br/>Shared file storage and HBS 3"]
     wasabi["Wasabi object storage"]
 
     network --> proxmox
@@ -32,15 +33,17 @@ flowchart TB
     automation -.-> guests
     guests -->|"Workload backups"| pbs
     pbs --> wasabi
+    proxmox -->|"NFS library access (tested)"| nas
+    nas -->|"Separate NAS backups"| wasabi
 ```
 
-The diagram shows the intended design. The physical network, standalone hypervisors and workload backups are in use. Clustering, infrastructure automation and Kubernetes have not yet been implemented.
+The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. Clustering, infrastructure automation and Kubernetes have not yet been implemented.
 
 ## Implementation roadmap
 
 | Phase | Status | Implementation and purpose |
 | --- | --- | --- |
-| 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, and verify workload backups and recovery. This provides a known baseline before introducing clustering. |
+| 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, configure the NAS, and verify workload backups, NFS access and NAS backup recovery. This provides a known baseline before introducing clustering. |
 | 2. Proxmox cluster creation and validation | **Next** | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
 | 3. Cluster security and management | Planned | Configure centralized users, MFA, RBAC, firewall policies, API access and backup management. Address infrastructure recovery and backup retention before expanding the environment. |
 | 4. Infrastructure provisioning | Planned | Use OpenTofu to provision VMs and containers through the Proxmox API, cloud-init to initialize supported guests, and Ansible to configure operating systems and services. Keep credentials and infrastructure state separate from the repository. |
@@ -50,11 +53,13 @@ The diagram shows the intended design. The physical network, standalone hypervis
 
 ## Current state
 
-As of November 28, 2026, Phase 1 is complete. All three Proxmox hosts have been standardized, the Management and Cluster Transport networks have been tested, and application backups to PBS and Wasabi have been verified. A container restore onto a second physical host was also tested.
+Phase 1 is complete. All three Proxmox hosts have been standardized, the Management and Cluster Transport networks have been tested, and application backups to PBS and Wasabi have been verified. A container restore onto a second physical host was also tested.
+
+The NAS has been configured with RAID 1, snapshots, restricted NFS access and encrypted off-site configuration backups. Shared NFS access was tested across the three hosts, a Wasabi restore was successful, and the NAS services were verified after a controlled reboot.
 
 The next task is to introduce Ansible and use it to create the Proxmox cluster. The existing manual infrastructure configuration will remain in place. Ansible will validate that configuration before making cluster changes rather than rebuild the hosts.
 
-Shared storage, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
+Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
 ## Documentation
 
@@ -62,6 +67,7 @@ Shared storage, automated Proxmox HA, further infrastructure recovery testing an
 | --- | --- |
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
 | [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the planned Corosync cluster. |
+| [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
 Implementation code and operational documentation will be added to this repository as each phase is completed.
