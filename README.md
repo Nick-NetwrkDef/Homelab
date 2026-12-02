@@ -2,7 +2,7 @@
 
 I am building this homelab to run my own applications and develop a better understanding of infrastructure, distributed systems, cybersecurity and automation. The goal is to have an environment where I can provision isolated workloads, deploy software and test security tools without having to configure the underlying infrastructure for every new project.
 
-The repository documents the architecture, the reasoning behind design decisions and the infrastructure code as it is introduced. Network addresses and other deployment-specific examples in this repository are illustrative. Actual inventories, credentials and infrastructure state are kept outside version control.
+The repository documents the architecture, the reasoning behind design decisions and the infrastructure code as it is introduced. Network addresses and other deployment-specific examples in this repository are illustrative. Actual inventories, credentials and infrastructure state are kept out of this public repository.
 
 ## Architecture overview
 
@@ -18,7 +18,7 @@ flowchart TB
     k3s["K3s and etcd<br/>Planned Kubernetes cluster"]
     apps["Applications and services"]
     security["Cilium and Hubble<br/>Planned workload networking and visibility"]
-    automation["Ansible, OpenTofu and cloud-init<br/>Planned infrastructure automation"]
+    automation["Ansible control environment<br/>OpenTofu and cloud-init planned"]
     pbs["Proxmox Backup Server"]
     nas["QNAP NAS<br/>Shared file storage and HBS 3"]
     wasabi["Wasabi object storage"]
@@ -37,14 +37,14 @@ flowchart TB
     nas -->|"Separate NAS backups"| wasabi
 ```
 
-The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. Clustering, infrastructure automation and Kubernetes have not yet been implemented.
+The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. The Ansible control environment is operational. Cluster automation, infrastructure provisioning and Kubernetes remain planned.
 
 ## Implementation roadmap
 
 | Phase | Status | Implementation and purpose |
 | --- | --- | --- |
 | 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, configure the NAS, and verify workload backups, NFS access and NAS backup recovery. This provides a known baseline before introducing clustering. |
-| 2. Proxmox cluster creation and validation | **Next** | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
+| 2. Proxmox cluster creation and validation | **In progress** | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
 | 3. Cluster security and management | Planned | Configure centralized users, MFA, RBAC, firewall policies, API access and backup management. Address infrastructure recovery and backup retention before expanding the environment. |
 | 4. Infrastructure provisioning | Planned | Use OpenTofu to provision VMs and containers through the Proxmox API, cloud-init to initialize supported guests, and Ansible to configure operating systems and services. Keep credentials and infrastructure state separate from the repository. |
 | 5. Kubernetes deployment | Planned | Provision K3s node VMs and automate their configuration with Ansible. Work toward a three-node control plane using embedded etcd, with Cilium introduced as the cluster's CNI. |
@@ -57,7 +57,9 @@ Phase 1 is complete. All three Proxmox hosts have been standardized, the Managem
 
 The NAS has been configured with RAID 1, snapshots, restricted NFS access and encrypted off-site configuration backups. Shared NFS access was tested across the three hosts, a Wasabi restore was successful, and the NAS services were verified after a controlled reboot.
 
-The next task is to introduce Ansible and use it to create the Proxmox cluster. The existing manual infrastructure configuration will remain in place. Ansible will validate that configuration before making cluster changes rather than rebuild the hosts.
+Phase 2 is in progress. Ansible runs from a Linux control environment outside the hypervisors. The project uses uv to manage Python and Ansible dependencies. The inventory, SSH authentication and remote execution have been tested across all three Proxmox hosts.
+
+The next step is to develop read-only preflight checks before automating cluster creation and node joining. The manually configured network, storage and host settings will remain in place.
 
 Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
@@ -68,6 +70,7 @@ Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmo
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
 | [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the planned Corosync cluster. |
 | [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
+| [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory and execution. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
-Implementation code and operational documentation will be added to this repository as each phase is completed.
+Implementation code and architecture documentation will be added as each stage is tested. Public contributions contain reusable automation and illustrative configuration; live deployment values remain separate.

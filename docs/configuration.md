@@ -4,9 +4,9 @@ The repository contains reusable infrastructure code, architecture documentation
 
 ## Ansible inventory
 
-[The example inventory](../ansible/inventories/example/hosts.yml) shows the three Proxmox hosts, their example management addresses (`ansible_host`) and cluster transport addresses (`cluster_ip`). The latter is a project-specific variable intended for the future cluster playbooks.
+The [example inventory](../ansible/inventories/example/hosts.yml) shows how the Proxmox hosts are grouped. Ansible connects to a host using `ansible_host`. The project-specific variable `corosync_address` identifies the intended cluster transport address. The `proxmox_seed` and `proxmox_joiners` groups identify the host that initializes the cluster and the hosts that join it.
 
-To prepare a local inventory, run these commands from the repository root:
+Use the [Ansible setup instructions](../ansible/README.md) to install the locked dependencies with uv. From the repository root, prepare an ignored local inventory:
 
 ```bash
 mkdir -p ansible/inventories/local
@@ -15,21 +15,22 @@ chmod 600 ansible/inventories/local/hosts.yml
 git check-ignore -v ansible/inventories/local/hosts.yml
 ```
 
-Replace the example addresses with the actual deployment values in the local file. Do not run automation against the example inventory. The local inventory directory is ignored by Git. SSH private keys belong in the operator's SSH directory or a credential manager rather than in either inventory.
+Replace the illustrative values with the intended deployment values and set the SSH key path for the operator's own key. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
 
-Once Ansible is installed, validate the local inventory without contacting the hosts:
+Run Ansible commands from the `ansible/` directory. The project does not select a default inventory, so commands must specify the intended inventory explicitly.
 
 ```bash
-ansible-inventory -i ansible/inventories/local/hosts.yml --graph
+cd ansible
+uv run --locked ansible-inventory -i inventories/local/hosts.yml --graph
 ```
 
-The inventory is a starting point for Phase 2. Playbooks, host authentication and the full variable contract will be introduced and validated during that phase.
+Inventory parsing does not contact the hosts. The controller and remote execution have been tested in the homelab, while cluster preflight and cluster-changing playbooks remain planned.
 
 ## Other infrastructure configuration
 
 | Component | Tracked | Local or managed separately |
 | --- | --- | --- |
-| Ansible | Roles, playbooks and example inventories | Actual inventories, private host/group variables and vault passwords |
+| Ansible | Dependency manifests and lockfiles, configuration, roles, playbooks and example inventories | Actual inventories, private host/group variables and vault passwords |
 | OpenTofu | Modules, variable definitions, dependency lock files and example variable files | Actual variable values, state, saved plans and provider credentials |
 | Kubernetes | Reusable manifests, network policies and example configuration | Kubeconfigs, private deployment overlays and secret values |
 | Applications | Deployment code and example environment files | Actual environment files, tokens and service credentials |
@@ -56,6 +57,19 @@ Secret scanning is a separate control. Before public release, scan the clean rep
 ## Contribution workflows
 
 All branches in this repository are public. A pull request and its commits are visible before they are merged, so deployment-specific information must be removed before publication. The [agent instructions](../AGENTS.md) apply these requirements to AI-assisted contributions.
+
+### Implementation lifecycle
+
+Each implementation stage follows the same sequence:
+
+1. Implement the operational code and configuration in the separate private implementation environment.
+2. Test the changes against the homelab and verify functionality and security.
+3. Review and merge the private pull request.
+4. Prepare an independent public contribution from the current public `main`, including only reviewed reusable code and sanitized documentation.
+5. Review the public pull request, verify Gitleaks and other applicable checks, and merge after approval.
+6. Proceed to the next implementation stage.
+
+The repositories have separate histories and remotes. Never push or merge private history into this repository or automate synchronization between them. Public review includes non-secret deployment information as well as credentials, since a secret scanner cannot identify every detail that should remain private. Live infrastructure changes require separate authorization.
 
 ### Local development
 
