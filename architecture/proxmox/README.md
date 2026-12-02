@@ -84,6 +84,14 @@ Firmware maintenance and IOMMU validation are separate from the initial cluster 
 
 Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem after the nodes are joined. Cluster-wide access management is a separate phase of the implementation roadmap. This avoids duplicating configuration on standalone hosts when joining the cluster will replace their Proxmox configuration.
 
+### Ansible control environment
+
+Ansible runs from a Linux environment outside the Proxmox hosts and connects to them over SSH on the Management network. The controller can still be used if a hypervisor is unavailable. Python and Ansible dependencies are installed in a project environment managed by uv, rather than installing Ansible on each hypervisor.
+
+The initial automation uses a dedicated, passphrase-protected SSH key with host identity verification and noninteractive authentication. Cluster administration requires root-level privileges. The example inventory uses root public-key authentication; the design disables password authentication on the hosts and agent forwarding on the controller. Access to the Management network and the private key must be restricted to authorized operators. Proxmox manages root authorized keys as part of its configuration, so existing keys and managed files should be preserved and access verified again after a node joins.
+
+The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing and remote execution have been tested on all three hosts. The next step is read-only preflight validation of the existing infrastructure; cluster formation has not yet taken place. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
+
 ## Storage architecture
 
 Each host currently uses its own NVMe SSD. Proxmox divides that disk into operating system storage and a separate LVM-thin pool for guest disks.

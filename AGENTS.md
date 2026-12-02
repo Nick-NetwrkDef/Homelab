@@ -20,7 +20,7 @@ Treat every branch, commit, pull request, issue, workflow log and attachment in 
 
 ## Contribution workflow
 
-Follow the contribution paths in [configuration conventions](docs/configuration.md).
+Follow the six-stage implementation lifecycle and contribution paths in [configuration conventions](docs/configuration.md). Operational implementation, homelab testing and private review precede an independent public contribution. Review and merge the public pull request after applicable checks pass before proceeding to the next implementation stage. Never import private commits, branches, tags, pull request history or unreviewed deployment files.
 
 For a local checkout, create a feature branch from current main, enable the tracked Gitleaks hook, implement and test the changes, review the staged diff and commit through the hook before pushing.
 

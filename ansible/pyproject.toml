@@ -1,0 +1,11 @@
+[project]
+name = "homelab-ansible"
+version = "0.1.0"
+description = "Homelab infrastructure automation"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "ansible-core==2.21.7",
+]
+
+[tool.uv]
+package = false

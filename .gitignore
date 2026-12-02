@@ -12,6 +12,7 @@ private/
 
 # Ansible
 /ansible/inventories/local/
+/ansible/inventories/homelab/
 *.retry
 .vault_pass
 .vault-password
