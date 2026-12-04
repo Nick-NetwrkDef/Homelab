@@ -1,0 +1,39 @@
+---
+- name: Run standalone cluster preflight
+  ansible.builtin.import_playbook: preflight.yml
+
+- name: Initialize Proxmox cluster
+  hosts: proxmox_seed
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Require successful preflight validation
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - groups['proxmox_seed'] | length == 1
+          - hostvars[item].preflight_host_validated | default(false) | bool
+          - cluster_name is defined
+          - cluster_name | length > 0
+        fail_msg: "Cluster creation prerequisites have not been met."
+      loop: "{{ groups['proxmox'] }}"
+
+    - name: Create Proxmox cluster
+      ansible.builtin.command:
+        argv:
+          - pvecm
+          - create
+          - "{{ cluster_name }}"
+          - --link0
+          - "{{ corosync_address }}"
+      when:
+        - not ansible_check_mode
+        - (ansible_limit | default('') | length) == 0
+
+    - name: Validate initial cluster
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox_seed'] }}"

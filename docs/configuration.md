@@ -4,7 +4,7 @@ The repository contains reusable infrastructure code, architecture documentation
 
 ## Ansible inventory
 
-The [example inventory](../ansible/inventories/example/hosts.yml) shows how the Proxmox hosts are grouped. Ansible connects to a host using `ansible_host`. The project-specific variable `corosync_address` identifies the intended cluster transport address. The `proxmox_seed` and `proxmox_joiners` groups identify the host that initializes the cluster and the hosts that join it.
+The [example inventory](../ansible/inventories/example/hosts.yml) shows how the Proxmox hosts are grouped. Ansible connects to a host using `ansible_host`. The project-specific variable `corosync_address` identifies the intended cluster transport address. The `proxmox_seed` and `proxmox_joiners` groups identify the host that initializes the cluster and the hosts that join it. The `cluster_name` group variable specifies the intended cluster name and must be set in the local inventory.
 
 Use the [Ansible setup instructions](../ansible/README.md) to install the locked dependencies with uv. From the repository root, prepare an ignored local inventory:
 
@@ -24,11 +24,17 @@ cd ansible
 uv run --locked ansible-inventory -i inventories/local/hosts.yml --graph
 ```
 
-Inventory parsing does not contact the hosts. The controller, remote execution and read-only preflight have been tested in the homelab. Cluster creation and joining playbooks remain planned.
+Inventory parsing does not contact the hosts. The controller, remote execution and read-only preflight have been tested in the homelab. Cluster creation and joining playbooks are implemented and have passed static checks; live formation remains pending.
 
 ## Preflight execution
 
 Use the [Ansible preflight](../ansible/README.md#cluster-preflight) from the `ansible/` directory against an authorized, ignored local inventory. The playbook assumes the documented three-node topology and network interfaces. Run it in full, review the recap and completion message, and verify the manual prerequisites before cluster creation. Do not use the example inventory for live tasks, restrict the host set, bypass tasks or override variables. Passing preflight does not authorize cluster changes. Keep the actual inventory, guest IDs, command output and validation logs private.
+
+## Cluster-changing execution
+
+The [creation](../ansible/playbooks/create_cluster.yml) and [joining](../ansible/playbooks/join_cluster.yml) playbooks are one-time cluster formation operations that require separate live execution authorization. The creation playbook does not ask for interactive confirmation. The scope assertions reject check mode and host limits when reached, but are not a security boundary against task bypasses or variable overrides.
+
+Use an authorized local inventory and follow the [formation procedure](../ansible/README.md#cluster-formation). The joining play prompts for the API credential rather than storing it in the inventory. Confirm the authentication policy, retain SSH host and TLS certificate verification, and restore any approved temporary authentication exception after the attempt. Keep operational output private and inspect actual cluster state if an operation fails.
 
 ## Other infrastructure configuration
 

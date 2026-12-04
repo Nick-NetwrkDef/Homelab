@@ -1,0 +1,149 @@
+---
+- name: Prepare cluster joining information
+  hosts: proxmox_seed
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Validate execution scope
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - groups['proxmox_seed'] | length == 1
+          - groups['proxmox_joiners'] | length == 2
+
+    - name: Check for custom API certificate
+      ansible.builtin.stat:
+        path: /etc/pve/local/pveproxy-ssl.pem
+      register: custom_certificate
+
+    - name: Retrieve API certificate fingerprint
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -in
+          - >-
+            {{ '/etc/pve/local/pveproxy-ssl.pem'
+            if custom_certificate.stat.exists
+            else '/etc/pve/local/pve-ssl.pem' }}
+          - -noout
+          - -fingerprint
+          - -sha256
+      register: certificate_result
+      changed_when: false
+
+    - name: Record certificate fingerprint
+      ansible.builtin.set_fact:
+        seed_certificate_fingerprint: >-
+          {{ certificate_result.stdout.split('=') | last | trim }}
+
+- name: Join Proxmox nodes to cluster
+  hosts: proxmox_joiners
+  gather_facts: false
+  any_errors_fatal: true
+  strategy: linear
+  serial: 1
+  order: sorted
+
+  vars:
+    seed_host: "{{ groups['proxmox_seed'] | first }}"
+    seed_address: "{{ hostvars[seed_host].ansible_host }}"
+    seed_fingerprint: >-
+      {{ hostvars[seed_host].seed_certificate_fingerprint }}
+    ordered_joiners: "{{ groups['proxmox_joiners'] | sort }}"
+    join_position: "{{ ordered_joiners.index(inventory_hostname) }}"
+    expected_members_before: >-
+      {{ groups['proxmox_seed'] + ordered_joiners[:join_position] }}
+    expected_members_after: >-
+      {{ expected_members_before + [inventory_hostname] }}
+
+  vars_prompt:
+    - name: cluster_root_password
+      prompt: Enter the cluster seed root password
+      private: true
+
+  tasks:
+    - name: Validate joining prerequisites
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - seed_fingerprint is match('^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$')
+
+    - name: Require root password
+      ansible.builtin.assert:
+        that:
+          - cluster_root_password is defined
+          - cluster_root_password | length > 0
+      no_log: true
+
+    - name: Check for existing cluster configuration
+      ansible.builtin.stat:
+        path: /etc/pve/corosync.conf
+      register: corosync_config
+
+    - name: Verify joining node is standalone
+      ansible.builtin.assert:
+        that:
+          - not corosync_config.stat.exists
+
+    - name: Retrieve existing guests
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - get
+          - /cluster/resources
+          - --type
+          - vm
+          - --output-format
+          - json
+      register: existing_guests
+      changed_when: false
+
+    - name: Verify joining node contains no guests
+      ansible.builtin.assert:
+        that:
+          - (existing_guests.stdout | from_json | length) == 0
+
+    - name: Verify seed API connectivity
+      ansible.builtin.wait_for:
+        host: "{{ seed_address }}"
+        port: 8006
+        timeout: 5
+
+    - name: Verify cluster before joining
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ seed_host }}"
+        expected_cluster_members: "{{ expected_members_before }}"
+
+    - name: Join Proxmox cluster
+      ansible.builtin.command:
+        argv:
+          - pvecm
+          - add
+          - "{{ seed_address }}"
+          - --link0
+          - "{{ corosync_address }}"
+          - --fingerprint
+          - "{{ seed_fingerprint }}"
+        stdin: "{{ cluster_root_password }}"
+        stdin_add_newline: true
+      no_log: true
+
+    - name: Verify cluster from seed after joining
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ seed_host }}"
+        expected_cluster_members: "{{ expected_members_after }}"
+
+    - name: Reset SSH connection after joining
+      ansible.builtin.meta: reset_connection
+
+    - name: Verify cluster from newly joined node
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ expected_members_after }}"

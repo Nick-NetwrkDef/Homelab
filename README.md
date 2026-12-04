@@ -37,7 +37,7 @@ flowchart TB
     nas -->|"Separate NAS backups"| wasabi
 ```
 
-The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. The Ansible control environment and read-only cluster preflight are operational. Cluster creation and node joining, infrastructure provisioning and Kubernetes remain planned.
+The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. The Ansible control environment and read-only cluster preflight are operational. Cluster creation and joining playbooks have been implemented and passed static checks, but the cluster has not yet been created. Infrastructure provisioning and Kubernetes remain planned.
 
 ## Implementation roadmap
 
@@ -61,7 +61,9 @@ Phase 2 is in progress. Ansible runs from a Linux control environment outside th
 
 The [read-only preflight playbook](ansible/playbooks/preflight.yml) validates the inventory, host identity, software consistency, required services, network connectivity and standalone cluster state. It requires the joining nodes to contain no guests and reports the existing guest IDs for comparison after clustering. Normal execution and representative negative tests passed in the homelab.
 
-The next step is to develop the cluster creation and node-joining playbooks. Before executing them, rerun preflight and manually verify time synchronization, system health and backup readiness. The manually configured network, storage and host settings will remain in place.
+The [cluster creation](ansible/playbooks/create_cluster.yml) and [node-joining](ansible/playbooks/join_cluster.yml) playbooks initialize the seed and add the remaining hosts individually. A shared status check validates membership and quorum before and after each join. Syntax, targeting, task order, standalone preflight and rejection of check mode have been tested. Runtime authentication, cluster formation and status assertions have not yet been exercised.
+
+The next step is controlled cluster formation. Review the [formation procedure](ansible/README.md#cluster-formation) and verify the manual prerequisites before live execution. Existing network settings, storage configuration and seed workloads are to be preserved.
 
 Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
@@ -72,7 +74,7 @@ Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmo
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
 | [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the planned Corosync cluster. |
 | [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
-| [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory, preflight and manual prerequisites. |
+| [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory, preflight and cluster formation. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
 Implementation code and architecture documentation will be added as each stage is tested. Public contributions contain reusable automation and illustrative configuration; live deployment values remain separate.
