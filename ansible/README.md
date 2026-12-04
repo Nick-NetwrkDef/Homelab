@@ -31,7 +31,7 @@ The [example inventory](inventories/example/hosts.yml) contains illustrative add
 - `proxmox_seed`: the initial cluster member.
 - `proxmox_joiners`: the hosts that will join the existing cluster.
 
-Ansible connects to each host using `ansible_host`. The custom `corosync_address` variable describes the separate cluster transport address that future playbooks will use.
+Ansible connects to each host using `ansible_host`. The custom `corosync_address` variable supplies the separate cluster transport address passed to `pvecm` as Link 0. The `cluster_name` group variable identifies the intended cluster; the example inventory uses `example-cluster`.
 
 Inspect the example without connecting to any hosts:
 
@@ -48,7 +48,7 @@ chmod 600 inventories/local/hosts.yml
 git check-ignore -v inventories/local/hosts.yml
 ```
 
-Edit the local file to contain the actual hostnames, addresses, groups and SSH identity path. Never run remote tasks against the example inventory, whose addresses are for illustration only. Keep deployment values and credentials outside the tracked files.
+Edit the local file to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. Never run remote tasks against the example inventory, whose addresses are for illustration only. Keep deployment values and credentials outside the tracked files.
 
 ## SSH authentication
 
@@ -110,7 +110,7 @@ ssh-add -d ~/.ssh/proxmox-automation
 
 ## Cluster preflight
 
-The [preflight playbook](playbooks/preflight.yml) checks a three-node Proxmox environment before the initial cluster is created. The first play validates inventory topology and address uniqueness on the controller. The second inspects the hosts over SSH. The playbook stops on an unhandled failure and does not attempt to repair or persistently modify the infrastructure.
+The [preflight playbook](playbooks/preflight.yml) checks a three-node Proxmox environment before the initial cluster is created. The first play validates inventory topology and address uniqueness on the controller. The second inspects the hosts over SSH and records a successful validation fact on each host. The creation playbook imports preflight and requires those facts in the same Ansible execution. The playbook stops on an unhandled failure and does not attempt to repair or persistently modify the infrastructure.
 
 | Check | Requirement |
 | --- | --- |
@@ -167,10 +167,65 @@ The automated checks establish basic IP reachability and TCP port availability, 
 
 Passing the preflight is not permission to change cluster state. Cluster creation requires a fresh full run, review of the manual prerequisites and separate authorization.
 
+## Cluster formation
+
+The creation and joining playbooks are implemented for the documented three-node design. They use native Proxmox commands and built-in Ansible modules without requiring additional collections. Cluster formation is a separate deployment stage; the playbooks have not yet been executed against a live cluster.
+
+| File | Responsibility |
+| --- | --- |
+| [create_cluster.yml](playbooks/create_cluster.yml) | Import standalone preflight, require successful host validation, initialize the seed with `pvecm create`, and verify the single-member cluster |
+| [join_cluster.yml](playbooks/join_cluster.yml) | Retrieve the seed's certificate fingerprint, prompt for authentication, check the joiners, execute `pvecm add` one node at a time, and verify the cluster before and after joining |
+| [tasks/verify_cluster.yml](playbooks/tasks/verify_cluster.yml) | Query `pvesh get /cluster/status --output-format json` and require the intended cluster name, exact membership and count, online members and quorum |
+
+The joining play uses `serial: 1` and `order: sorted`. Expected membership is calculated from the seed group and the joining node's position in the sorted inventory. After each join, the play checks status from the seed, resets the SSH connection to the joiner and checks status from that host. Read-only status checks retry while the cluster converges. The create and add commands are not retried automatically.
+
+With the default one vote per node and no quorum device, the initial cluster requires one of one votes. The intermediate two-node cluster requires both votes; the final three-node cluster requires two. These are the expected voting requirements, not measurements of a formed cluster. Detailed vote allocation and transport health are verified separately after formation.
+
+### Authentication
+
+The controller connects to the hosts using the dedicated SSH key. The native join command uses the seed's HTTPS API on TCP 8006. The playbook retrieves the SHA-256 fingerprint of the seed's custom API certificate, if present, or its default node certificate over the trusted SSH connection. This fingerprint is supplied to `pvecm add` so the joiner can verify the seed's identity.
+
+Ansible prompts for the seed's root password with hidden input and passes it to the command through standard input. The password assertion and join task use `no_log: true` to suppress normal task output. This does not remove the password from process memory or make debug logging safe. Do not store credentials in the inventory, extra variables, command-line arguments or tracked files.
+
+The noninteractive join requires a compatible password-based API authentication flow. An interactive MFA challenge is not handled by this playbook. Keep MFA enabled where possible and use a supported interactive join procedure if required by the authentication policy. If an operator explicitly authorizes a temporary MFA exception for deployment, restrict administrative access, minimize the exception window and restore MFA immediately after the attempt, including on failure. Do not enable SSH password authentication or disable certificate verification to make joining work.
+
+### Validation and execution
+
+Syntax, host targeting, task order, standalone preflight and check-mode rejection were tested in the homelab. The offline status-fixture tests were deferred. Runtime API authentication, status parsing, delegation and the actual creation and joining operations remain unverified.
+
+The following commands change cluster state when executed normally. The creation playbook does not prompt for confirmation. Only run them after reviewing the code, completing the manual prerequisites, verifying the local inventory and authorizing live deployment. Do not target the example inventory, limit hosts, bypass tasks, override variables or use check mode to simulate formation.
+
+1. Verify time synchronization, system health, recovery readiness, the existing seed guest inventory, and the required Corosync, peer SSH and API connectivity. Retain independent console access and keep the dedicated controller key loaded.
+2. From `ansible/`, initialize the seed:
+
+   ```bash
+   uv run --locked ansible-playbook \
+     -i inventories/local/hosts.yml \
+     playbooks/create_cluster.yml
+   ```
+
+   Verify the cluster identity, single-member quorum, Corosync link address, existing workloads and effective SSH configuration before proceeding.
+3. Recheck the joiners' network configuration and empty guest inventories. Verify that the seed authentication flow is compatible with the join procedure. After authorizing joining, run:
+
+   ```bash
+   uv run --locked ansible-playbook \
+     -i inventories/local/hosts.yml \
+     playbooks/join_cluster.yml
+   ```
+
+   Enter the seed root password at the hidden prompt. The playbook expects two online members after the first join and three after the second. If an MFA exception was approved, restore and verify MFA immediately after the attempt.
+4. Verify membership, quorum, Corosync links, storage, existing workloads and SSH access from all nodes. Inspect effective SSH settings, including root login, public-key authentication, password authentication and keyboard-interactive authentication. Proxmox cluster setup can affect SSH configuration.
+
+### Failure handling
+
+These are one-time formation playbooks, not general reconciliation or repair procedures. If a command or a subsequent check fails, inspect the actual cluster state from the seed and affected host before making any further changes. Useful read-only commands include `pvecm status`, `pvecm nodes` and `pvesh get /cluster/status --output-format json`. Keep their output and troubleshooting logs private.
+
+A failed verification can occur after a cluster-changing command has succeeded. Do not blindly rerun either playbook, force a join, override quorum, remove cluster configuration or weaken authentication to recover. Resolve any temporary authentication exception before investigating further. Recovery from an interrupted or partial join requires a separate decision.
+
 ## Implementation status
 
 The control environment, dependency lockfile, SSH authentication and remote execution have been tested in the homelab. The public inventory is illustrative and contains no live deployment configuration.
 
-Read-only preflight validation has been implemented and tested in the homelab. The next stage is to implement cluster creation and node joining. The cluster has not yet been created.
+Read-only preflight validation has been implemented and tested in the homelab. The creation, joining and shared verification tasks have passed static checks and the execution-scope safeguards have been tested. The next stage is controlled cluster formation. The cluster has not yet been created.
 
 See the [Proxmox architecture](../architecture/proxmox/README.md) for the virtualization and cluster design and the [configuration conventions](../docs/configuration.md) for repository security and contribution requirements.

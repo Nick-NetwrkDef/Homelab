@@ -171,9 +171,13 @@ Recovery planning includes independent copies of infrastructure configuration, e
 
 ## Proxmox cluster design
 
-With the standalone preflight implemented, the next step is to automate the creation of a Proxmox cluster from the three hosts. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
+The cluster formation playbooks have been implemented and passed static checks. The hosts remain standalone until the deployment stage. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
 
 The cluster will be created on the desktop because it already contains the guest definitions and storage configuration. The two ThinkCentres will then join as empty hosts and inherit that configuration. The desktop will not be a permanent master once the cluster is formed.
+
+The [creation playbook](../../ansible/playbooks/create_cluster.yml) imports standalone preflight and initializes the seed with an explicit Corosync Link 0 address. The [joining playbook](../../ansible/playbooks/join_cluster.yml) uses the Proxmox HTTPS API to add the two empty hosts in sequence. The API credential is entered at a hidden prompt, and the seed certificate fingerprint is obtained through the trusted controller SSH connection. The SSH and API authentication relationships are separate.
+
+A [shared verification task](../../ansible/playbooks/tasks/verify_cluster.yml) checks the cluster identity, expected membership, node availability and quorum. The joining play verifies the seed and the new member after each join, resetting the connection to the joining host before its status check. If verification fails, the play stops instead of proceeding to the next join. The [formation procedure](../../ansible/README.md#cluster-formation) describes the manual checks, authentication requirements and failure handling. Runtime verification on a formed cluster remains pending.
 
 ### Diagram 4: planned cluster communication
 

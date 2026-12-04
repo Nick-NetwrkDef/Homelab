@@ -344,6 +344,11 @@
             | map(attribute='id')
             | list }}
 
+    # Set success variable
+    - name: Record successful host validation
+      ansible.builtin.set_fact:
+        preflight_host_validated: true
+
     # FINAL SUCCESS MESSAGE
     - name: Report successful preflight validation
       run_once: true

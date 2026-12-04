@@ -1,0 +1,43 @@
+---
+- name: Verify expected cluster state
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - /cluster/status
+      - --output-format
+      - json
+  delegate_to: "{{ cluster_status_target }}"
+  register: cluster_status
+  changed_when: false
+  vars:
+    status_rows: "{{ cluster_status.stdout | from_json }}"
+    cluster_rows: >-
+      {{ status_rows
+      | selectattr('type', 'equalto', 'cluster')
+      | list }}
+    node_rows: >-
+      {{ status_rows
+      | selectattr('type', 'equalto', 'node')
+      | list }}
+  until: >-
+    cluster_status.rc == 0
+    and (cluster_rows | length == 1)
+    and (cluster_rows[0].name == cluster_name)
+    and (cluster_rows[0].quorate | bool)
+    and (cluster_rows[0].nodes | int == expected_cluster_members | length)
+    and ((node_rows | map(attribute='name') | sort)
+         == (expected_cluster_members | sort))
+    and ((node_rows | selectattr('online', 'equalto', 1) | list | length)
+         == (expected_cluster_members | length))
+  retries: 15
+  delay: 2
+
+- name: Report validated cluster state
+  ansible.builtin.debug:
+    msg:
+      cluster: "{{ cluster_name }}"
+      inspected_from: "{{ cluster_status_target }}"
+      members: "{{ expected_cluster_members | sort }}"
+      quorate: true
+
