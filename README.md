@@ -37,7 +37,7 @@ flowchart TB
     nas -->|"Separate NAS backups"| wasabi
 ```
 
-The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. The Ansible control environment is operational. Cluster automation, infrastructure provisioning and Kubernetes remain planned.
+The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. The Ansible control environment and read-only cluster preflight are operational. Cluster creation and node joining, infrastructure provisioning and Kubernetes remain planned.
 
 ## Implementation roadmap
 
@@ -59,7 +59,9 @@ The NAS has been configured with RAID 1, snapshots, restricted NFS access and en
 
 Phase 2 is in progress. Ansible runs from a Linux control environment outside the hypervisors. The project uses uv to manage Python and Ansible dependencies. The inventory, SSH authentication and remote execution have been tested across all three Proxmox hosts.
 
-The next step is to develop read-only preflight checks before automating cluster creation and node joining. The manually configured network, storage and host settings will remain in place.
+The [read-only preflight playbook](ansible/playbooks/preflight.yml) validates the inventory, host identity, software consistency, required services, network connectivity and standalone cluster state. It requires the joining nodes to contain no guests and reports the existing guest IDs for comparison after clustering. Normal execution and representative negative tests passed in the homelab.
+
+The next step is to develop the cluster creation and node-joining playbooks. Before executing them, rerun preflight and manually verify time synchronization, system health and backup readiness. The manually configured network, storage and host settings will remain in place.
 
 Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
@@ -70,7 +72,7 @@ Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmo
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
 | [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the planned Corosync cluster. |
 | [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
-| [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory and execution. |
+| [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory, preflight and manual prerequisites. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
 Implementation code and architecture documentation will be added as each stage is tested. Public contributions contain reusable automation and illustrative configuration; live deployment values remain separate.

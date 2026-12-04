@@ -136,7 +136,7 @@ K3s will run in VMs on the Proxmox hosts, with the node interfaces on Kubernetes
 
 A Kubernetes pod does not need its own UniFi VLAN. The gateway controls the broader node and subnet boundary; Cilium controls workload traffic inside the cluster. These controls solve related but different problems.
 
-Cluster Transport VLAN 110 has been configured for planned Proxmox cluster communication. A VLAN on the same NIC does not add link redundancy or guarantee low latency under congestion. Physical network capacity and the cluster design still determine whether a dedicated transport network is worthwhile.
+Cluster Transport VLAN 110 has been configured for planned Proxmox cluster communication. The [Ansible preflight](../../ansible/README.md#cluster-preflight) verifies the host interface addresses and route selection, tests ICMP connectivity between each pair of transport peers and checks Management TCP/22 reachability. These tests do not validate Corosync UDP operation or sustained latency. A VLAN on the same NIC does not add link redundancy or guarantee low latency under congestion. Physical network capacity and the cluster design still determine whether a dedicated transport network is worthwhile.
 
 ## Remote access and overlay networks
 
