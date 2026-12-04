@@ -100,7 +100,7 @@ uv run --locked ansible proxmox \
   -m ansible.builtin.command -a "pveversion"
 ```
 
-The Ansible ping module tests remote module execution, not ICMP connectivity. The command module reports `CHANGED` by default even when the command is read-only. Future preflight tasks will explicitly report whether they change infrastructure.
+The Ansible ping module tests remote module execution, not ICMP connectivity. The command module reports `CHANGED` by default even when the command is read-only. The preflight playbook explicitly reports no changes for its read-only command tasks.
 
 Unload the key from the agent when finished with administrative work:
 
@@ -108,10 +108,69 @@ Unload the key from the agent when finished with administrative work:
 ssh-add -d ~/.ssh/proxmox-automation
 ```
 
+## Cluster preflight
+
+The [preflight playbook](playbooks/preflight.yml) checks a three-node Proxmox environment before the initial cluster is created. The first play validates inventory topology and address uniqueness on the controller. The second inspects the hosts over SSH. The playbook stops on an unhandled failure and does not attempt to repair or persistently modify the infrastructure.
+
+| Check | Requirement |
+| --- | --- |
+| Inventory | Three hosts, one seed, two distinct joiners, required connection variables and six unique Management and Cluster Transport addresses |
+| Identity and privileges | Remote hostname matches the inventory; effective UID is 0 |
+| Software | Proxmox manager version and build identifier and running kernel match across the hosts |
+| Services | `pve-cluster`, `pvedaemon` and `pveproxy` are active |
+| Network interfaces | `vmbr0` and `vmbr0.110` are up and have the expected IPv4 addresses with /24 prefixes |
+| Routing | An IPv4 default route uses Management, no listed default route uses Cluster Transport, and direct peer route lookups use `vmbr0.110` without a gateway |
+| Peer connectivity | Three ICMP replies per directed transport peer test within eight seconds; TCP/22 reachable between Management addresses |
+| Cluster state | No `/etc/pve/corosync.conf` on any host |
+| Guests | Both joiners have no guests in the Proxmox resource inventory; existing guest IDs are reported for comparison after clustering |
+
+The playbook assumes the three-node topology, interface names, /24 networks and SSH port in the documented architecture. Hostnames and IP addresses come from the inventory. Review and test these assumptions before adapting the playbook to a different design.
+
+From the `ansible/` directory, with the project dependencies installed, an authorized local inventory prepared and the SSH key loaded, run:
+
+```bash
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/preflight.yml --syntax-check
+
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/preflight.yml --list-hosts
+
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/preflight.yml
+```
+
+Do not execute remote tasks against the illustrative inventory. Use the complete authorized host set, without check mode, host limits, tags, task skipping, `--start-at-task`, step mode or extra variable overrides. The scope assertions reject check mode and host limits when they run, but execution options can bypass tasks or entire plays.
+
+Require a successful exit code, the final `PREFLIGHT PASSED` message, a recap containing localhost and all three intended hosts, and no changed, failed or unreachable tasks. Review the full output and the reported guest IDs. The guest-empty assertion intentionally skips the seed. Keep actual output and guest IDs private. Do not run this standalone preflight against an existing cluster.
+
+### Acceptance tests
+
+Normal execution and two negative tests were completed in the homelab:
+
+- Restricting execution to one joining node with `--limit` caused the host play's inventory-validation prerequisite to fail.
+- Giving two hosts the same Corosync address in a temporary inventory caused the controller's address-uniqueness assertion to fail before remote tasks ran.
+
+Neither negative test should reach the completion message. Use an ignored or temporary copy of an authorized local inventory for negative tests. These tests cover representative failures; they do not simulate every possible network or execution failure.
+
+### Manual prerequisites
+
+Time synchronization, system health, storage and backup readiness remain manual checks before cluster creation:
+
+- Verify Chrony is active and the host clocks are synchronized (for example, `chronyc tracking` and `chronyc sources -v`). Investigate failed systemd services.
+- Confirm the seed's configured backup destination is reachable and that application guests have recent successful backups. Review backup verification and the recovery procedure, including how to recover the backup infrastructure itself.
+- Confirm the expected guest list, that the joining nodes still have no guests, and that the required cluster network access and SSH prerequisites are satisfied.
+
+The automated checks establish basic IP reachability and TCP port availability, not Corosync UDP operation, authenticated peer SSH, sustained network latency or physical redundancy. They do not compare every installed software package, inspect the detailed VLAN tag or validate storage health or backup freshness. Verify cluster-wide storage availability after the hosts join.
+
+Passing the preflight is not permission to change cluster state. Cluster creation requires a fresh full run, review of the manual prerequisites and separate authorization.
+
 ## Implementation status
 
 The control environment, dependency lockfile, SSH authentication and remote execution have been tested in the homelab. The public inventory is illustrative and contains no live deployment configuration.
 
-Read-only preflight validation is the next stage, followed by cluster creation and node joining. The cluster has not yet been created.
+Read-only preflight validation has been implemented and tested in the homelab. The next stage is to implement cluster creation and node joining. The cluster has not yet been created.
 
 See the [Proxmox architecture](../architecture/proxmox/README.md) for the virtualization and cluster design and the [configuration conventions](../docs/configuration.md) for repository security and contribution requirements.

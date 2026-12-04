@@ -1,0 +1,351 @@
+---
+- name: Validate Proxmox inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+
+  vars:
+    proxmox_nodes: "{{ groups.get('proxmox', []) }}"
+    seed_nodes: "{{ groups.get('proxmox_seed', []) }}"
+    joining_nodes: "{{ groups.get('proxmox_joiners', []) }}"
+
+  tasks:
+    - name: Validate inventory topology
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - proxmox_nodes | length == 3
+          - seed_nodes | length == 1
+          - joining_nodes | length == 2
+          - (seed_nodes | intersect(joining_nodes) | length) == 0
+          - ((seed_nodes + joining_nodes) | sort) == (proxmox_nodes | sort)
+        fail_msg: "Unexpected inventory topology or execution scope."
+        success_msg: "Inventory topology is valid."
+
+    - name: Validate required host variables
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].ansible_host is defined
+          - hostvars[item].corosync_address is defined
+          - hostvars[item].ansible_host | length > 0
+          - hostvars[item].corosync_address | length > 0
+          - hostvars[item].ansible_host != hostvars[item].corosync_address
+          - hostvars[item].ansible_user == 'root'
+        fail_msg: "Invalid inventory variables for {{ item }}."
+      loop: "{{ proxmox_nodes }}"
+
+    - name: Validate unique addresses
+      ansible.builtin.assert:
+        that:
+          - (management_addresses | unique | length) == 3
+          - (corosync_addresses | unique | length) == 3
+          - (management_addresses | intersect(corosync_addresses) | length) == 0
+      vars:
+        management_addresses: >-
+          {{ proxmox_nodes | map('extract', hostvars, 'ansible_host') | list }}
+        corosync_addresses: >-
+          {{ proxmox_nodes | map('extract', hostvars, 'corosync_address') | list }}
+
+    - name: Record successful inventory validation
+      ansible.builtin.set_fact:
+        preflight_inventory_validated: true
+
+
+# SSH in and check the hosts themselves
+
+- name: Validate Proxmox host baseline
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+  strategy: linear
+
+  tasks:
+    - name: Require successful inventory validation
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - hostvars['localhost'].preflight_inventory_validated | default(false) | bool
+          - (ansible_play_hosts_all | sort) == (groups['proxmox'] | sort)
+        fail_msg: "Inventory validation or execution scope is invalid."
+
+    - name: Retrieve hostname
+      ansible.builtin.command:
+        argv:
+          - hostname
+          - -s
+      register: remote_hostname
+      changed_when: false
+
+    - name: Retrieve effective user ID
+      ansible.builtin.command:
+        argv:
+          - id
+          - -u
+      register: remote_uid
+      changed_when: false
+
+    - name: Retrieve Proxmox version
+      ansible.builtin.command:
+        argv:
+          - pveversion
+      register: pve_version
+      changed_when: false
+
+    - name: Retrieve running kernel
+      ansible.builtin.command:
+        argv:
+          - uname
+          - -r
+      register: kernel_version
+      changed_when: false
+
+    - name: Validate host identity and privileges
+      ansible.builtin.assert:
+        that:
+          - remote_hostname.stdout == inventory_hostname
+          - remote_uid.stdout == '0'
+        fail_msg: "Host identity or privilege validation failed on {{ inventory_hostname }}."
+        success_msg: "Host identity and privileges are valid on {{ inventory_hostname }}."
+
+    - name: Verify required Proxmox services
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item }}"
+      loop:
+        - pve-cluster
+        - pvedaemon
+        - pveproxy
+      changed_when: false
+
+    - name: Report host information
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ remote_hostname.stdout }}"
+          uid: "{{ remote_uid.stdout }}"
+          proxmox_version: "{{ pve_version.stdout }}"
+          kernel: "{{ kernel_version.stdout }}"
+
+    - name: Validate software consistency across Proxmox hosts
+      run_once: true
+      vars:
+        pve_versions: >-
+          {{ groups['proxmox']
+          | map('extract', hostvars, ['pve_version', 'stdout'])
+          | map('split', ' ')
+          | map('first')
+          | list }}
+        kernel_versions: >-
+          {{ groups['proxmox']
+          | map('extract', hostvars, ['kernel_version', 'stdout'])
+          | list }}
+      ansible.builtin.assert:
+        that:
+          - (ansible_play_hosts | sort) == (groups['proxmox'] | sort)
+          - (pve_versions | unique | length) == 1
+          - (kernel_versions | unique | length) == 1
+        fail_msg: >-
+          Software versions are inconsistent.
+          Proxmox versions: {{ pve_versions }}
+          Kernel versions: {{ kernel_versions }}
+        success_msg: >-
+          All Proxmox hosts have consistent software versions.
+          Proxmox: {{ pve_versions | first }}
+          Kernel: {{ kernel_versions | first }}
+
+    # Check network connectivity between hosts on all interfaces
+    - name: Retrieve host network addresses
+      ansible.builtin.command:
+        argv:
+          - ip
+          - -j
+          - -4
+          - address
+          - show
+          - dev
+          - "{{ item.interface }}"
+      loop:
+        - interface: vmbr0
+          address: "{{ ansible_host }}"
+        - interface: vmbr0.110
+          address: "{{ corosync_address }}"
+      register: network_addresses
+      changed_when: false
+
+    - name: Validate network interface addresses
+      vars:
+        interface_info: "{{ item.stdout | from_json | first }}"
+        matching_addresses: >-
+          {{ interface_info.addr_info
+          | selectattr('local', 'equalto', item.item.address)
+          | selectattr('prefixlen', 'equalto', 24)
+          | list }}
+      ansible.builtin.assert:
+        that:
+          - interface_info.ifname == item.item.interface
+          - "'UP' in interface_info.flags"
+          - matching_addresses | length == 1
+        fail_msg: >-
+          Invalid network configuration on
+          {{ inventory_hostname }}: {{ item.item.interface }}
+        success_msg: >-
+          {{ item.item.interface }} has the expected
+          address {{ item.item.address }}/24.
+      loop: "{{ network_addresses.results }}"
+      loop_control:
+        label: "{{ item.item.interface }}"
+
+    - name: Retrieve IPv4 default routes
+      ansible.builtin.command:
+        argv:
+          - ip
+          - -j
+          - -4
+          - route
+          - show
+          - default
+      register: default_routes
+      changed_when: false
+
+    - name: Validate default route placement
+      vars:
+        routes: "{{ default_routes.stdout | from_json }}"
+        management_routes: >-
+          {{ routes | selectattr('dev', 'defined')
+          | selectattr('dev', 'equalto', 'vmbr0') | list }}
+        transport_routes: >-
+          {{ routes | selectattr('dev', 'defined')
+          | selectattr('dev', 'equalto', 'vmbr0.110') | list }}
+      ansible.builtin.assert:
+        that:
+          - management_routes | length > 0
+          - transport_routes | length == 0
+        fail_msg: >-
+          Unexpected default route configuration
+          on {{ inventory_hostname }}.
+
+    # Check which route the Linux kernel selects when communicating with other hosts over cluster transport
+
+    - name: Retrieve routes to cluster transport peers
+      ansible.builtin.command:
+        argv:
+          - ip
+          - -j
+          - -4
+          - route
+          - get
+          - "{{ hostvars[item].corosync_address }}"
+          - from
+          - "{{ corosync_address }}"
+      loop: "{{ groups['proxmox'] | difference([inventory_hostname]) }}"
+      register: peer_routes
+      changed_when: false
+
+    - name: Validate cluster transport peer routes
+      vars:
+        peer_route: "{{ item.stdout | from_json | first }}"
+      ansible.builtin.assert:
+        that:
+          - peer_route.dev == 'vmbr0.110'
+          - peer_route.gateway is not defined
+          - peer_route.via is not defined
+        fail_msg: >-
+          Unexpected cluster route from
+          {{ inventory_hostname }} to {{ item.item }}.
+        success_msg: >-
+          Direct cluster transport route to {{ item.item }} verified.
+      loop: "{{ peer_routes.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Verify cluster transport peer connectivity
+      ansible.builtin.command:
+        argv:
+          - ping
+          - -4
+          - -n
+          - -I
+          - "{{ corosync_address }}"
+          - -c
+          - "3"
+          - -w
+          - "8"
+          - "{{ hostvars[item].corosync_address }}"
+      loop: "{{ groups['proxmox'] | difference([inventory_hostname]) }}"
+      changed_when: false
+
+    # Test proxmox ssh connectivity between hosts for cluster management
+
+    - name: Verify peer management SSH connectivity
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[item].ansible_host }}"
+        port: 22
+        state: started
+        connect_timeout: 2
+        timeout: 5
+      loop: "{{ groups['proxmox'] | difference([inventory_hostname]) }}"
+      changed_when: false
+
+    # Validate standalone cluster state
+    - name: Check for existing Corosync configuration
+      ansible.builtin.stat:
+        path: /etc/pve/corosync.conf
+      register: corosync_config
+
+    - name: Verify host is standalone
+      ansible.builtin.assert:
+        that:
+          - not corosync_config.stat.exists
+        fail_msg: >-
+          Existing cluster configuration detected
+          on {{ inventory_hostname }}.
+        success_msg: >-
+          No existing cluster configuration found
+          on {{ inventory_hostname }}.
+
+    # Retrieve existing workloads
+    - name: Retrieve existing Proxmox guests
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - get
+          - /cluster/resources
+          - --type
+          - vm
+          - --output-format
+          - json
+      register: existing_guests
+      changed_when: false
+
+    # Check from previous output that joining nodes are empty
+    - name: Verify joining nodes contain no guests
+      ansible.builtin.assert:
+        that:
+          - (existing_guests.stdout | from_json | length) == 0
+        fail_msg: >-
+          Joining node {{ inventory_hostname }}
+          contains existing guests.
+        success_msg: >-
+          Joining node {{ inventory_hostname }} is empty.
+      when: inventory_hostname in groups['proxmox_joiners']
+
+    # Output existing workloads
+    - name: Report existing guest IDs
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }}"
+          guests: >-
+            {{ existing_guests.stdout
+            | from_json
+            | map(attribute='id')
+            | list }}
+
+    # FINAL SUCCESS MESSAGE
+    - name: Report successful preflight validation
+      run_once: true
+      ansible.builtin.debug:
+        msg: "PREFLIGHT PASSED: All automated cluster preflight checks completed successfully."

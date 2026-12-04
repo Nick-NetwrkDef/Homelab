@@ -90,7 +90,11 @@ Ansible runs from a Linux environment outside the Proxmox hosts and connects to 
 
 The initial automation uses a dedicated, passphrase-protected SSH key with host identity verification and noninteractive authentication. Cluster administration requires root-level privileges. The example inventory uses root public-key authentication; the design disables password authentication on the hosts and agent forwarding on the controller. Access to the Management network and the private key must be restricted to authorized operators. Proxmox manages root authorized keys as part of its configuration, so existing keys and managed files should be preserved and access verified again after a node joins.
 
-The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing and remote execution have been tested on all three hosts. The next step is read-only preflight validation of the existing infrastructure; cluster formation has not yet taken place. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
+The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing and remote execution have been tested on all three hosts. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
+
+The [cluster preflight](../../ansible/playbooks/preflight.yml) validates inventory topology on the controller before inspecting each host over SSH. It compares Proxmox manager builds and running kernels across the hosts rather than requiring specific versions. It also checks the required Proxmox services, interface addresses, routing, peer reachability and the absence of existing Corosync configuration. The joining nodes must contain no guests, and the seed's existing guest IDs are reported so they can be compared after cluster formation.
+
+The automated checks passed during homelab testing. Time synchronization, system health and backup readiness remain manual prerequisites. The preflight does not create a cluster or repair failed checks.
 
 ## Storage architecture
 
@@ -100,7 +104,7 @@ Each host currently uses its own NVMe SSD. Proxmox divides that disk into operat
 | --- | --- | --- |
 | `local` | Directory storage on the host root filesystem | ISO images, container templates and other supported files, including local backup archives when used. |
 | `local-lvm` | LVM-thin block storage | VM virtual disks and LXC root filesystems. |
-| `pbs-wasabi` | Proxmox Backup Server storage | Backup snapshots written to the Wasabi-backed datastore. |
+| `pbs-backup` (example ID) | Proxmox Backup Server storage | Backup snapshots written to the Wasabi-backed datastore. |
 
 The desktop has approximately 338 GiB of LVM-thin capacity, and each ThinkCentre has approximately 141 GiB. Thin provisioning allocates physical storage as guest data is written, rather than immediately consuming the entire virtual disk size. Both data and metadata utilization need to be monitored because exhausting either can affect guests using that pool.
 
@@ -167,7 +171,7 @@ Recovery planning includes independent copies of infrastructure configuration, e
 
 ## Proxmox cluster design
 
-The next step is to connect the three standalone hosts into a Proxmox cluster. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
+With the standalone preflight implemented, the next step is to automate the creation of a Proxmox cluster from the three hosts. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
 
 The cluster will be created on the desktop because it already contains the guest definitions and storage configuration. The two ThinkCentres will then join as empty hosts and inherit that configuration. The desktop will not be a permanent master once the cluster is formed.
 
@@ -191,7 +195,7 @@ flowchart TB
     cluster --> config
 ```
 
-Corosync will use the explicit addresses on Cluster Transport VLAN 110. Management addresses will continue to be used for administrative access. The transport network has been configured and connectivity tested, but Corosync membership and quorum have not yet been initialized or validated.
+Corosync will use the explicit addresses on Cluster Transport VLAN 110. Management addresses will continue to be used for administrative access. Preflight has verified the intended interface addresses, direct routes and peer IP connectivity. These checks do not establish Corosync UDP operation, and cluster membership and quorum have not yet been initialized or validated.
 
 Each member will have one vote, so the three-node cluster requires two votes for quorum. If one member becomes unavailable, the other two can continue making cluster configuration changes. If only one member remains, pmxcfs becomes read-only to prevent conflicting changes. Existing non-HA guests may continue running, subject to the state of their host and storage.
 

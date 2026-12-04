@@ -24,7 +24,11 @@ cd ansible
 uv run --locked ansible-inventory -i inventories/local/hosts.yml --graph
 ```
 
-Inventory parsing does not contact the hosts. The controller and remote execution have been tested in the homelab, while cluster preflight and cluster-changing playbooks remain planned.
+Inventory parsing does not contact the hosts. The controller, remote execution and read-only preflight have been tested in the homelab. Cluster creation and joining playbooks remain planned.
+
+## Preflight execution
+
+Use the [Ansible preflight](../ansible/README.md#cluster-preflight) from the `ansible/` directory against an authorized, ignored local inventory. The playbook assumes the documented three-node topology and network interfaces. Run it in full, review the recap and completion message, and verify the manual prerequisites before cluster creation. Do not use the example inventory for live tasks, restrict the host set, bypass tasks or override variables. Passing preflight does not authorize cluster changes. Keep the actual inventory, guest IDs, command output and validation logs private.
 
 ## Other infrastructure configuration
 
