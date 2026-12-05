@@ -4,7 +4,7 @@ This document explains how the homelab network is laid out, what each network is
 
 The homelab uses a UniFi Cloud Gateway Ultra for routing and firewall policies, a managed switching network for VLAN connectivity, and Proxmox for virtual machines and containers. The network is organized around the role and trust level of a system. A physical host, the virtual machines running on it, and the person administering it do not automatically belong on the same network.
 
-Some parts of this design are already in use. Others, particularly Kubernetes and the security lab, are planned. The dedicated cluster transport network has been configured for the planned Proxmox cluster. The addresses and SSID names shown here are illustrative. The tables describe intended network roles and policies rather than a live configuration export.
+Some parts of this design are already in use. Others, particularly Kubernetes and the security lab, are planned. The dedicated cluster transport network carries Corosync traffic for the operational Proxmox cluster. The addresses and SSID names shown here are illustrative. The tables describe intended network roles and policies rather than a live configuration export.
 
 ## How the design is organized
 
@@ -51,7 +51,7 @@ Each VLAN has a job. This is more useful than creating a separate VLAN for every
 | 80 | Security Lab | `10.200.80.0/24` | Isolated scanning tools, test targets and security experiments. |
 | 90 | Trusted Devices | `10.200.90.0/24` | Personal laptop, phone and other approved client devices. |
 | 100 | IoT | `10.200.100.0/24` | Smart devices that should not share access with infrastructure administration. |
-| 110 | Cluster Transport | `10.200.110.0/24` | Dedicated network for the planned Proxmox cluster transport. |
+| 110 | Cluster Transport | `10.200.110.0/24` | Dedicated network for Corosync transport; peer connectivity verified after formation. |
 | 120 | DMZ | `10.200.120.0/24` | Created for a possible future public-facing boundary; unused until there is a real need. |
 
 The example addresses use the `10.200.x.0/24` scheme. The VLAN number does not need to match the subnet number. The network's purpose, routing and firewall policy determine its role.
@@ -126,7 +126,7 @@ Enterprise Wi-Fi authentication can assign a VLAN through RADIUS independently o
 
 Proxmox Backup Server belongs to Storage VLAN 70. Proxmox connects to it across the gateway using the backup service rather than treating the backup system as another management workstation. PBS connectivity, application backups and a guest restore have been tested. The [Proxmox architecture](../proxmox/README.md#backup-and-recovery) describes the recovery design.
 
-The QNAP NAS also belongs to Storage VLAN 70. Its NFS export is restricted to the Proxmox hosts through UniFi, QuFirewall and NFS host permissions. Connectivity and shared file access have been verified, but permanent Proxmox storage registration will take place after clustering. The [storage architecture](../storage/README.md) explains how the NAS handles file storage, snapshots and its own off-site backups.
+The QNAP NAS also belongs to Storage VLAN 70. Its NFS export is restricted to the Proxmox hosts through UniFi, QuFirewall and NFS host permissions. Connectivity and shared file access have been verified, but permanent Proxmox storage registration remains pending. The [storage architecture](../storage/README.md) explains how the NAS handles file storage, snapshots and its own off-site backups.
 
 This separation limits who can reach storage and backup interfaces. It does **not** make backups independent of the hardware they run on. If a backup VM and its underlying datastore share the same failed physical host, a VLAN will not recover them. Storage design still needs independent backup copies, suitable retention and periodic restore testing.
 
@@ -136,7 +136,7 @@ K3s will run in VMs on the Proxmox hosts, with the node interfaces on Kubernetes
 
 A Kubernetes pod does not need its own UniFi VLAN. The gateway controls the broader node and subnet boundary; Cilium controls workload traffic inside the cluster. These controls solve related but different problems.
 
-Cluster Transport VLAN 110 has been configured for planned Proxmox cluster communication. The [Ansible preflight](../../ansible/README.md#cluster-preflight) verifies the host interface addresses and route selection, tests ICMP connectivity between each pair of transport peers and checks Management TCP/22 reachability. These tests do not validate Corosync UDP operation or sustained latency. A VLAN on the same NIC does not add link redundancy or guarantee low latency under congestion. Physical network capacity and the cluster design still determine whether a dedicated transport network is worthwhile.
+The dedicated Cluster Transport VLAN carries live Corosync traffic. The [Ansible preflight](../../ansible/README.md#cluster-preflight) checked interface addresses, route selection, ICMP peer reachability and Management SSH port availability before formation. Live validation subsequently confirmed all six directed KNET peer connections over UDP on Link 0. The [cluster validation record](../../docs/proxmox-cluster-validation.md) describes those results and controlled shutdown tests. These checks do not establish sustained latency under load. A VLAN on the same NIC does not add link redundancy or guarantee low latency under congestion. Physical network capacity and the cluster design still determine whether a dedicated transport network is worthwhile.
 
 ## Remote access and overlay networks
 

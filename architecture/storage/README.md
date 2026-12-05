@@ -68,7 +68,7 @@ The first shared storage integration uses NFSv4.1. The export is restricted to t
 
 NFS uses AUTH_SYS for this export, which means the server relies on Unix user and group identities supplied by the client. Root squashing maps requests from a remote root user to a restricted local identity rather than preserving root privileges on the export. Root squashing does not provide cryptographic client authentication or encrypt the network traffic. The authorized hosts must still be trusted, and the export's file permissions remain part of its access control.
 
-All three standalone Proxmox hosts mounted the same export using NFSv4.1 and verified cross-host read and write access. The root identity mapping was verified through file ownership, and an unauthorized client could not connect to the NFS port. The temporary mounts were removed after testing. Proxmox will manage the permanent mount when the storage is registered as part of the cluster implementation.
+All three standalone Proxmox hosts mounted the same export using NFSv4.1 and verified cross-host read and write access. The root identity mapping was verified through file ownership, and an unauthorized client could not connect to the NFS port. The temporary mounts were removed after testing. Proxmox will manage the permanent mount when the storage is registered. The cluster is operational, but registration remains pending.
 
 ## Data protection and recovery
 
@@ -112,7 +112,7 @@ A controlled reboot was completed after configuration. The volume unlocked autom
 
 ## Relationship to Proxmox and Kubernetes
 
-The immediate use of the NAS is shared ISO and LXC template storage for Proxmox. VM disks and container root filesystems remain on local SSDs. Once the Corosync cluster is created, the NFS library can be registered through the cluster-wide Proxmox storage configuration and managed through Ansible. The NAS does not provide Corosync quorum, replicate local guest disks or make the Proxmox cluster highly available.
+The immediate use of the NAS is shared ISO and LXC template storage for Proxmox. VM disks and container root filesystems remain on local SSDs. The Corosync cluster is operational. The NFS library can be registered through the cluster-wide Proxmox storage configuration in a separate authorized change. The NAS does not provide Corosync quorum, replicate local guest disks or make the Proxmox cluster highly available.
 
 K3s will have a different storage requirement. Kubernetes workloads that need persistent shared files may use a dedicated NFS export through a CSI driver, while databases and other workloads with latency or consistency requirements need a separate storage decision. The Kubernetes export, client permissions and network access will be defined during that implementation rather than reusing the Proxmox library.
 

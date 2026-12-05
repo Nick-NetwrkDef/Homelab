@@ -4,7 +4,7 @@ Proxmox VE is the virtualization layer of the homelab. It runs directly on three
 
 The reason for using Proxmox is to separate the lifecycle of an application from the machine it runs on. A development environment can be rebuilt, a container can be restored onto another host, and a Kubernetes node can be provisioned without reinstalling the physical server or interfering with unrelated workloads.
 
-The three hosts have been installed and standardized. The original desktop runs the existing workloads, while the two ThinkCentres are available for expansion. The hosts are still standalone. The cluster transport network has been configured and tested, but the Proxmox cluster itself has not been created.
+The three hosts have been installed and standardized. The original desktop runs the existing workloads, while the two ThinkCentres are available for expansion. All three hosts are members of an operational Proxmox cluster. Corosync uses the dedicated Cluster Transport network.
 
 The [network architecture](../network/README.md) explains the UniFi VLANs and firewall boundaries in more detail. This document focuses on how Proxmox uses that infrastructure. The addresses in the tables and diagrams are illustrative and do not represent the live host inventory.
 
@@ -82,7 +82,7 @@ The correct Intel or AMD microcode package is installed on each machine, and all
 
 Firmware maintenance and IOMMU validation are separate from the initial cluster deployment. GPU passthrough will require its own hardware and virtualization checks.
 
-Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem after the nodes are joined. Cluster-wide access management is a separate phase of the implementation roadmap. This avoids duplicating configuration on standalone hosts when joining the cluster will replace their Proxmox configuration.
+Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem. Cluster-wide access management is the next implementation phase. This separates local host administration from shared cluster configuration.
 
 ### Ansible control environment
 
@@ -90,7 +90,7 @@ Ansible runs from a Linux environment outside the Proxmox hosts and connects to 
 
 The initial automation uses a dedicated, passphrase-protected SSH key with host identity verification and noninteractive authentication. Cluster administration requires root-level privileges. The example inventory uses root public-key authentication; the design disables password authentication on the hosts and agent forwarding on the controller. Access to the Management network and the private key must be restricted to authorized operators. Proxmox manages root authorized keys as part of its configuration, so existing keys and managed files should be preserved and access verified again after a node joins.
 
-The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing and remote execution have been tested on all three hosts. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
+The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing, controller SSH and all six directed peer SSH connections have been verified. The intended SSH baseline and administrative authentication controls were verified again after formation. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
 
 The [cluster preflight](../../ansible/playbooks/preflight.yml) validates inventory topology on the controller before inspecting each host over SSH. It compares Proxmox manager builds and running kernels across the hosts rather than requiring specific versions. It also checks the required Proxmox services, interface addresses, routing, peer reachability and the absence of existing Corosync configuration. The joining nodes must contain no guests, and the seed's existing guest IDs are reported so they can be compared after cluster formation.
 
@@ -108,9 +108,9 @@ Each host currently uses its own NVMe SSD. Proxmox divides that disk into operat
 
 The desktop has approximately 338 GiB of LVM-thin capacity, and each ThinkCentre has approximately 141 GiB. Thin provisioning allocates physical storage as guest data is written, rather than immediately consuming the entire virtual disk size. Both data and metadata utilization need to be monitored because exhausting either can affect guests using that pool.
 
-The local storage IDs will remain consistent across the hosts, but the underlying disks are independent. A cluster does not turn three LVM-thin pools into shared storage. Moving a guest to another host requires transferring its disks or restoring a backup unless another storage mechanism has been configured.
+The local storage IDs are consistent across the hosts, but the underlying disks are independent. Local storage and backup access were confirmed after clustering. A cluster does not turn three LVM-thin pools into shared storage. Moving a guest to another host requires transferring its disks or restoring a backup unless another storage mechanism has been configured.
 
-The QNAP NAS now provides a separate NFSv4.1 export intended for ISO images and LXC templates. Shared read and write access was verified from all three hosts using temporary mounts. Permanent storage registration is deferred until the cluster is created, and guest disks will remain on local SSDs. See the [storage architecture](../storage/README.md) for the NAS design and its access controls.
+The QNAP NAS now provides a separate NFSv4.1 export intended for ISO images and LXC templates. Shared read and write access was verified from all three hosts using temporary mounts. Permanent storage registration remains pending after cluster formation, and guest disks remain on local SSDs. See the [storage architecture](../storage/README.md) for the NAS design and its access controls.
 
 Local backup archives previously occupied approximately 60 GiB of the desktop's root filesystem. They were removed after current application backups were verified and a restore was tested. Routine application backups now go to PBS rather than accumulating on the same disk as the hypervisor.
 
@@ -171,19 +171,19 @@ Recovery planning includes independent copies of infrastructure configuration, e
 
 ## Proxmox cluster design
 
-The cluster formation playbooks have been implemented and passed static checks. The hosts remain standalone until the deployment stage. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
+The cluster formation playbooks successfully initialized the seed and joined the other two hosts. Proxmox uses Corosync for reliable messaging, membership and quorum. Its distributed configuration filesystem (pmxcfs) uses cluster communication to keep Proxmox configuration available across members.
 
-The cluster will be created on the desktop because it already contains the guest definitions and storage configuration. The two ThinkCentres will then join as empty hosts and inherit that configuration. The desktop will not be a permanent master once the cluster is formed.
+The cluster was created on the desktop because it already contained the guest definitions and storage configuration. The two ThinkCentres joined as empty hosts and inherited the shared configuration. The desktop was the initial member, not a permanent master.
 
 The [creation playbook](../../ansible/playbooks/create_cluster.yml) imports standalone preflight and initializes the seed with an explicit Corosync Link 0 address. The [joining playbook](../../ansible/playbooks/join_cluster.yml) uses the Proxmox HTTPS API to add the two empty hosts in sequence. The API credential is entered at a hidden prompt, and the seed certificate fingerprint is obtained through the trusted controller SSH connection. The SSH and API authentication relationships are separate.
 
-A [shared verification task](../../ansible/playbooks/tasks/verify_cluster.yml) checks the cluster identity, expected membership, node availability and quorum. The joining play verifies the seed and the new member after each join, resetting the connection to the joining host before its status check. If verification fails, the play stops instead of proceeding to the next join. The [formation procedure](../../ansible/README.md#cluster-formation) describes the manual checks, authentication requirements and failure handling. Runtime verification on a formed cluster remains pending.
+A [shared verification task](../../ansible/playbooks/tasks/verify_cluster.yml) checks the cluster identity, expected membership, node availability and quorum. The joining play verifies the seed and the new member after each join, resetting the connection to the joining host before its status check. If verification fails, the play stops instead of proceeding to the next join. The [formation procedure](../../ansible/README.md#cluster-formation) describes the manual checks, authentication requirements and failure handling. The runtime checks passed during formation.
 
-### Diagram 4: planned cluster communication
+### Diagram 4: cluster communication
 
 ```mermaid
 flowchart TB
-    subgraph cluster["Planned Proxmox cluster"]
+    subgraph cluster["Three-node Proxmox cluster"]
         a["server<br/>1 vote"]
         b["pve-01<br/>1 vote"]
         c["pve-02<br/>1 vote"]
@@ -199,9 +199,9 @@ flowchart TB
     cluster --> config
 ```
 
-Corosync will use the explicit addresses on Cluster Transport VLAN 110. Management addresses will continue to be used for administrative access. Preflight has verified the intended interface addresses, direct routes and peer IP connectivity. These checks do not establish Corosync UDP operation, and cluster membership and quorum have not yet been initialized or validated.
+Corosync uses Link 0 over the dedicated Cluster Transport VLAN, while administrative access uses Management. Post-formation checks confirmed KNET over UDP and connectivity in both directions between every pair of hosts. All three members independently reported three total votes, quorum of two and the same cluster configuration revision.
 
-Each member will have one vote, so the three-node cluster requires two votes for quorum. If one member becomes unavailable, the other two can continue making cluster configuration changes. If only one member remains, pmxcfs becomes read-only to prevent conflicting changes. Existing non-HA guests may continue running, subject to the state of their host and storage.
+Each member has one vote, so the three-node cluster requires two votes for quorum. Controlled shutdowns confirmed that the remaining two members retain quorum and that a single remaining member loses it. During quorum loss, pmxcfs reported read-only permissions while existing configuration remained readable. The VM process IDs and observed guest states were unchanged. Restoring the offline nodes returned the cluster to quorum without changing expected votes. The [cluster validation record](../../docs/proxmox-cluster-validation.md) describes the tests and their limits.
 
 A cluster provides centralized management and a way to coordinate decisions across the hosts. It does not automatically replicate guest disks or restart failed workloads. Proxmox HA and shared or replicated guest disks are outside the initial cluster implementation. The single physical network path on each host also limits how much network failure the cluster can tolerate.
 
@@ -211,7 +211,7 @@ K3s is planned to run in VMs provisioned on Proxmox, with its node interfaces on
 
 Corosync coordinates the hypervisor cluster. A future highly available K3s control plane will have its own distributed datastore and quorum through embedded etcd. Cilium is planned for pod networking and network policy, and Hubble for observing workload traffic. These components operate at different layers and do not replace Corosync.
 
-The immediate scope of the Proxmox design is a healthy three-node virtualization cluster with centralized management and tested connectivity. Permanent registration of the NFS library, Kubernetes, automated provisioning and HA can be addressed against that foundation without changing the role of the hypervisors.
+The three-node virtualization cluster is operational, with centralized management and tested connectivity. Cluster security and management are next. Permanent NFS registration, Kubernetes, automated provisioning and HA remain separate work.
 
 ## References
 
