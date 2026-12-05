@@ -24,17 +24,17 @@ cd ansible
 uv run --locked ansible-inventory -i inventories/local/hosts.yml --graph
 ```
 
-Inventory parsing does not contact the hosts. The controller, remote execution and read-only preflight have been tested in the homelab. Cluster creation and joining playbooks are implemented and have passed static checks; live formation remains pending.
+Inventory parsing does not contact the hosts. The controller, remote execution and read-only preflight have been tested in the homelab. Cluster creation and joining playbooks have passed static checks and were executed successfully in the homelab.
 
 ## Preflight execution
 
-Use the [Ansible preflight](../ansible/README.md#cluster-preflight) from the `ansible/` directory against an authorized, ignored local inventory. The playbook assumes the documented three-node topology and network interfaces. Run it in full, review the recap and completion message, and verify the manual prerequisites before cluster creation. Do not use the example inventory for live tasks, restrict the host set, bypass tasks or override variables. Passing preflight does not authorize cluster changes. Keep the actual inventory, guest IDs, command output and validation logs private.
+Use the [Ansible preflight](../ansible/README.md#cluster-preflight) from the `ansible/` directory against an authorized, ignored local inventory. The playbook assumes the documented three-node topology and network interfaces. Run it in full, review the recap and completion message, and verify the manual prerequisites before cluster creation. Do not use the example inventory for live tasks, restrict the host set, bypass tasks or override variables. Passing preflight does not authorize cluster changes. The standalone preflight is for new cluster formation, not routine health checks of an existing cluster. Keep the actual inventory, guest IDs, command output and validation logs private.
 
 ## Cluster-changing execution
 
 The [creation](../ansible/playbooks/create_cluster.yml) and [joining](../ansible/playbooks/join_cluster.yml) playbooks are one-time cluster formation operations that require separate live execution authorization. The creation playbook does not ask for interactive confirmation. The scope assertions reject check mode and host limits when reached, but are not a security boundary against task bypasses or variable overrides.
 
-Use an authorized local inventory and follow the [formation procedure](../ansible/README.md#cluster-formation). The joining play prompts for the API credential rather than storing it in the inventory. Confirm the authentication policy, retain SSH host and TLS certificate verification, and restore any approved temporary authentication exception after the attempt. Keep operational output private and inspect actual cluster state if an operation fails.
+Use an authorized local inventory and follow the [formation procedure](../ansible/README.md#cluster-formation). The joining play prompts for the API credential rather than storing it in the inventory. Confirm the authentication policy, retain SSH host and TLS certificate verification, and restore any approved temporary authentication exception after the attempt. Keep operational output private and inspect actual cluster state if an operation fails. The homelab cluster is already formed. Do not rerun formation playbooks against it; use read-only status checks instead. See the [cluster validation record](proxmox-cluster-validation.md) for the results.
 
 ## Other infrastructure configuration
 

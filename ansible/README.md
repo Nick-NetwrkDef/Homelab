@@ -169,7 +169,7 @@ Passing the preflight is not permission to change cluster state. Cluster creatio
 
 ## Cluster formation
 
-The creation and joining playbooks are implemented for the documented three-node design. They use native Proxmox commands and built-in Ansible modules without requiring additional collections. Cluster formation is a separate deployment stage; the playbooks have not yet been executed against a live cluster.
+The creation and joining playbooks successfully formed the three-node cluster using native Proxmox commands and built-in Ansible modules. The formation procedure below is retained for reference and for separately authorized new deployments. Do not run these playbooks against an already formed cluster.
 
 | File | Responsibility |
 | --- | --- |
@@ -179,7 +179,7 @@ The creation and joining playbooks are implemented for the documented three-node
 
 The joining play uses `serial: 1` and `order: sorted`. Expected membership is calculated from the seed group and the joining node's position in the sorted inventory. After each join, the play checks status from the seed, resets the SSH connection to the joiner and checks status from that host. Read-only status checks retry while the cluster converges. The create and add commands are not retried automatically.
 
-With the default one vote per node and no quorum device, the initial cluster requires one of one votes. The intermediate two-node cluster requires both votes; the final three-node cluster requires two. These are the expected voting requirements, not measurements of a formed cluster. Detailed vote allocation and transport health are verified separately after formation.
+With the default one vote per node and no quorum device, the initial cluster requires one of one votes. The intermediate two-node cluster requires both votes; the final three-node cluster requires two. The final voting configuration was verified independently from all three hosts after formation.
 
 ### Authentication
 
@@ -189,9 +189,9 @@ Ansible prompts for the seed's root password with hidden input and passes it to 
 
 The noninteractive join requires a compatible password-based API authentication flow. An interactive MFA challenge is not handled by this playbook. Keep MFA enabled where possible and use a supported interactive join procedure if required by the authentication policy. If an operator explicitly authorizes a temporary MFA exception for deployment, restrict administrative access, minimize the exception window and restore MFA immediately after the attempt, including on failure. Do not enable SSH password authentication or disable certificate verification to make joining work.
 
-### Validation and execution
+### Validation and formation procedure
 
-Syntax, host targeting, task order, standalone preflight and check-mode rejection were tested in the homelab. The offline status-fixture tests were deferred. Runtime API authentication, status parsing, delegation and the actual creation and joining operations remain unverified.
+Syntax, host targeting, task order, standalone preflight and check-mode rejection were tested in the homelab. The offline status-fixture tests were deferred. Runtime API authentication, status parsing, delegation and both formation playbooks subsequently passed during live deployment. The deferred fixture tests mean that the verifier's negative cases have not been exhaustively tested.
 
 The following commands change cluster state when executed normally. The creation playbook does not prompt for confirmation. Only run them after reviewing the code, completing the manual prerequisites, verifying the local inventory and authorizing live deployment. Do not target the example inventory, limit hosts, bypass tasks, override variables or use check mode to simulate formation.
 
@@ -216,6 +216,24 @@ The following commands change cluster state when executed normally. The creation
    Enter the seed root password at the hidden prompt. The playbook expects two online members after the first join and three after the second. If an MFA exception was approved, restore and verify MFA immediately after the attempt.
 4. Verify membership, quorum, Corosync links, storage, existing workloads and SSH access from all nodes. Inspect effective SSH settings, including root login, public-key authentication, password authentication and keyboard-interactive authentication. Proxmox cluster setup can affect SSH configuration.
 
+### Post-formation checks
+
+Cluster creation and joining can alter SSH configuration. Verify the effective configuration using `sshd -T`, retain public-key authentication, prohibit root password authentication, and disable password and keyboard-interactive authentication according to the deployment policy. Check fresh SSH connections and Ansible access before relying on the new configuration. The intended SSH baseline and administrative authentication controls were verified after formation.
+
+For routine checks, use read-only commands with an authorized local inventory:
+
+```bash
+uv run --locked ansible proxmox \
+  -i inventories/local/hosts.yml \
+  -m ansible.builtin.command -a "pvecm status"
+
+uv run --locked ansible proxmox \
+  -i inventories/local/hosts.yml \
+  -m ansible.builtin.command -a "corosync-cfgtool -s"
+```
+
+The [cluster validation record](../docs/proxmox-cluster-validation.md) describes the checks of membership, transport, distributed configuration, peer SSH, storage and guest preservation, along with controlled shutdown and recovery results. The standalone preflight is not a health check for an existing cluster.
+
 ### Failure handling
 
 These are one-time formation playbooks, not general reconciliation or repair procedures. If a command or a subsequent check fails, inspect the actual cluster state from the seed and affected host before making any further changes. Useful read-only commands include `pvecm status`, `pvecm nodes` and `pvesh get /cluster/status --output-format json`. Keep their output and troubleshooting logs private.
@@ -226,6 +244,6 @@ A failed verification can occur after a cluster-changing command has succeeded. 
 
 The control environment, dependency lockfile, SSH authentication and remote execution have been tested in the homelab. The public inventory is illustrative and contains no live deployment configuration.
 
-Read-only preflight validation has been implemented and tested in the homelab. The creation, joining and shared verification tasks have passed static checks and the execution-scope safeguards have been tested. The next stage is controlled cluster formation. The cluster has not yet been created.
+The standalone preflight, creation, sequential joining and shared verification tasks passed during the live deployment. Post-formation validation and controlled node shutdown and recovery tests also passed. The cluster is operational. Further cluster changes require separate authorization.
 
 See the [Proxmox architecture](../architecture/proxmox/README.md) for the virtualization and cluster design and the [configuration conventions](../docs/configuration.md) for repository security and contribution requirements.

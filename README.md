@@ -13,7 +13,7 @@ The intended architecture separates physical infrastructure, virtualization and 
 ```mermaid
 flowchart TB
     network["UniFi<br/>Routing, VLANs and firewall"]
-    proxmox["Proxmox VE<br/>Three hosts, Corosync cluster planned"]
+    proxmox["Proxmox VE<br/>Three-node Corosync cluster"]
     guests["Virtual machines and LXCs"]
     k3s["K3s and etcd<br/>Planned Kubernetes cluster"]
     apps["Applications and services"]
@@ -37,14 +37,14 @@ flowchart TB
     nas -->|"Separate NAS backups"| wasabi
 ```
 
-The diagram shows the intended design. The physical network, standalone hypervisors, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. The Ansible control environment and read-only cluster preflight are operational. Cluster creation and joining playbooks have been implemented and passed static checks, but the cluster has not yet been created. Infrastructure provisioning and Kubernetes remain planned.
+The physical network, three-node Proxmox cluster, NAS and workload backups are in use. NFS access has been tested, but the NAS is not yet registered as permanent Proxmox storage. Cluster formation was automated with Ansible and validated through controlled node shutdowns. Infrastructure provisioning and Kubernetes remain planned.
 
 ## Implementation roadmap
 
 | Phase | Status | Implementation and purpose |
 | --- | --- | --- |
 | 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, configure the NAS, and verify workload backups, NFS access and NAS backup recovery. This provides a known baseline before introducing clustering. |
-| 2. Proxmox cluster creation and validation | **In progress** | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
+| 2. Proxmox cluster creation and validation | Complete | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
 | 3. Cluster security and management | Planned | Configure centralized users, MFA, RBAC, firewall policies, API access and backup management. Address infrastructure recovery and backup retention before expanding the environment. |
 | 4. Infrastructure provisioning | Planned | Use OpenTofu to provision VMs and containers through the Proxmox API, cloud-init to initialize supported guests, and Ansible to configure operating systems and services. Keep credentials and infrastructure state separate from the repository. |
 | 5. Kubernetes deployment | Planned | Provision K3s node VMs and automate their configuration with Ansible. Work toward a three-node control plane using embedded etcd, with Cilium introduced as the cluster's CNI. |
@@ -57,13 +57,13 @@ Phase 1 is complete. All three Proxmox hosts have been standardized, the Managem
 
 The NAS has been configured with RAID 1, snapshots, restricted NFS access and encrypted off-site configuration backups. Shared NFS access was tested across the three hosts, a Wasabi restore was successful, and the NAS services were verified after a controlled reboot.
 
-Phase 2 is in progress. Ansible runs from a Linux control environment outside the hypervisors. The project uses uv to manage Python and Ansible dependencies. The inventory, SSH authentication and remote execution have been tested across all three Proxmox hosts.
+Phase 2 is complete. Ansible runs from a Linux control environment outside the hypervisors. The project uses uv to manage Python and Ansible dependencies. The inventory, SSH authentication and remote execution have been tested across all three Proxmox hosts.
 
 The [read-only preflight playbook](ansible/playbooks/preflight.yml) validates the inventory, host identity, software consistency, required services, network connectivity and standalone cluster state. It requires the joining nodes to contain no guests and reports the existing guest IDs for comparison after clustering. Normal execution and representative negative tests passed in the homelab.
 
-The [cluster creation](ansible/playbooks/create_cluster.yml) and [node-joining](ansible/playbooks/join_cluster.yml) playbooks initialize the seed and add the remaining hosts individually. A shared status check validates membership and quorum before and after each join. Syntax, targeting, task order, standalone preflight and rejection of check mode have been tested. Runtime authentication, cluster formation and status assertions have not yet been exercised.
+The [cluster creation](ansible/playbooks/create_cluster.yml) and [node-joining](ansible/playbooks/join_cluster.yml) playbooks successfully initialized the cluster and joined the remaining hosts individually. The shared status checks passed before and after joining. Corosync uses the dedicated transport network, with one vote per member and two required for quorum. Existing guests, storage and backup configuration were preserved. SSH access and the intended authentication controls were verified after formation.
 
-The next step is controlled cluster formation. Review the [formation procedure](ansible/README.md#cluster-formation) and verify the manual prerequisites before live execution. Existing network settings, storage configuration and seed workloads are to be preserved.
+Controlled node shutdowns demonstrated that two members retain quorum, a single member loses quorum, and configuration access recovers when the other members return. Existing non-HA guest processes and states were preserved at the observation points. The [cluster validation record](docs/proxmox-cluster-validation.md) describes the results and limitations. Phase 3, cluster security and management, is next.
 
 Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
@@ -72,9 +72,10 @@ Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmo
 | Document | Scope |
 | --- | --- |
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
-| [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the planned Corosync cluster. |
+| [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the operational Corosync cluster. |
 | [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
 | [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory, preflight and cluster formation. |
+| [Cluster validation](docs/proxmox-cluster-validation.md) | Formation, membership, quorum and controlled node recovery results. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
 Implementation code and architecture documentation will be added as each stage is tested. Public contributions contain reusable automation and illustrative configuration; live deployment values remain separate.
