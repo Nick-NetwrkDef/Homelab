@@ -85,6 +85,23 @@ These are policy decisions, not a claim that every corresponding UniFi rule has 
 
 There are two boundaries that are easy to miss. First, traffic **to the gateway itself** is different from traffic routed **through** the gateway. DNS, DHCP and access to the UniFi management interface need their own policy consideration. Second, two devices communicating on the same VLAN usually do not cross the gateway firewall at all. Host firewalls, service authentication and container or workload controls still matter.
 
+### Proxmox host firewall
+
+The Proxmox host firewall uses the nftables backend on all three hypervisors. The datacenter configuration defines shared policy, while node-level configuration selects the backend, controls host enforcement and allows individual hosts to have different requirements.
+
+| Traffic | Intended host policy |
+| --- | --- |
+| Authorized administrative clients | Permit required SSH and HTTPS management traffic |
+| Cluster management and Corosync | Preserve Proxmox's generated allowances and the dedicated transport network |
+| Authorized emergency overlay access | Permit the management traffic required on the designated host |
+| Established or related connections | Permit return traffic through connection tracking |
+| Other unsolicited inbound traffic | Drop, subject to the built-in protocol exceptions |
+| Outbound traffic | Allow under the initial policy |
+
+The generated Proxmox rules include management and cluster exceptions that are evaluated before the custom shared policy. Inspecting the actual ruleset matters because an allow rule in the shared configuration does not describe every permitted path. UniFi remains responsible for filtering routed traffic between VLANs.
+
+The initial deployment focused on host filtering. Guest firewall policies and Kubernetes network policies serve different purposes and will be managed as the workloads require them. The rollout and validation are documented in the [security validation record](../../docs/proxmox-security-validation.md).
+
 ## Diagram 2: where network controls apply
 
 ```mermaid
@@ -140,6 +157,6 @@ The dedicated Cluster Transport VLAN carries live Corosync traffic. The [Ansible
 
 ## Remote access and overlay networks
 
-Tailscale and existing WireGuard connections are overlay access paths. They let approved devices reach selected homelab systems remotely, but they should not be treated as permission to reach every VLAN.
+Tailscale and existing WireGuard connections are overlay access paths. The design retains a narrowly scoped Tailscale path for emergency hypervisor administration, separate from the remote access paths used by individual workloads. Overlay authorization and destination host firewall policy both matter, because Tailscale and Proxmox manage their own filtering. The emergency path depends on the hypervisor and its network being available; it is not independent out-of-band management.
 
 VPN identity and access controls, subnet routes and destination host rules still need to be considered. Depending on how an overlay connection terminates, some traffic may not pass through the same UniFi inter-VLAN policy path as a normal LAN client. The existing UniFi network *named* `VPN` (VLAN 40) is also not the same thing as the built-in UniFi VPN firewall zone or the Tailscale overlay.

@@ -36,6 +36,14 @@ The [creation](../ansible/playbooks/create_cluster.yml) and [joining](../ansible
 
 Use an authorized local inventory and follow the [formation procedure](../ansible/README.md#cluster-formation). The joining play prompts for the API credential rather than storing it in the inventory. Confirm the authentication policy, retain SSH host and TLS certificate verification, and restore any approved temporary authentication exception after the attempt. Keep operational output private and inspect actual cluster state if an operation fails. The homelab cluster is already formed. Do not rerun formation playbooks against it; use read-only status checks instead. See the [cluster validation record](proxmox-cluster-validation.md) for the results.
 
+## Firewall and API configuration
+
+Shared Ansible firewall policy variables belong in the ignored local inventory's `group_vars` directory. Use `host_vars` for exceptions that apply to a particular host. Keep actual management sources, overlay addresses and rule exports outside this repository. Review the configured and effective rules before changing the policy.
+
+The [firewall automation design](../ansible/README.md#proxmox-firewall-automation) separates policy staging, controlled single-node activation and read-only verification. Activation requires explicit authorization, independent recovery access and a review of the current cluster and guest state. The cluster-wide switch is a separate operator decision.
+
+For future API provisioning, keep the token secret in a protected credential store. Use the public cluster CA to verify HTTPS on the controller and retain hostname or IP identity verification. Never transfer the CA private key. A read-only token can be used to validate authentication before expanding the permissions needed by infrastructure provisioning. Keep provider state, saved plans and credentials separate from version-controlled configuration.
+
 ## Other infrastructure configuration
 
 | Component | Tracked | Local or managed separately |

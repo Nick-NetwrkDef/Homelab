@@ -45,7 +45,7 @@ The physical network, three-node Proxmox cluster, NAS and workload backups are i
 | --- | --- | --- |
 | 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, configure the NAS, and verify workload backups, NFS access and NAS backup recovery. This provides a known baseline before introducing clustering. |
 | 2. Proxmox cluster creation and validation | Complete | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
-| 3. Cluster security and management | Planned | Configure centralized users, MFA, RBAC, firewall policies, API access and backup management. Address infrastructure recovery and backup retention before expanding the environment. |
+| 3. Cluster security and management | In progress | Establish centralized identities, MFA, RBAC, scoped API authentication and host firewall policies. Register shared library storage and improve backup management before expanding the environment. |
 | 4. Infrastructure provisioning | Planned | Use OpenTofu to provision VMs and containers through the Proxmox API, cloud-init to initialize supported guests, and Ansible to configure operating systems and services. Keep credentials and infrastructure state separate from the repository. |
 | 5. Kubernetes deployment | Planned | Provision K3s node VMs and automate their configuration with Ansible. Work toward a three-node control plane using embedded etcd, with Cilium introduced as the cluster's CNI. |
 | 6. Kubernetes networking and security | Planned | Configure Cilium network policies and Hubble observability to control and understand workload communication. Evaluate Tetragon for runtime security and establish the monitoring needed to operate the cluster. |
@@ -61,11 +61,13 @@ Phase 2 is complete. Ansible runs from a Linux control environment outside the h
 
 The [read-only preflight playbook](ansible/playbooks/preflight.yml) validates the inventory, host identity, software consistency, required services, network connectivity and standalone cluster state. It requires the joining nodes to contain no guests and reports the existing guest IDs for comparison after clustering. Normal execution and representative negative tests passed in the homelab.
 
-The [cluster creation](ansible/playbooks/create_cluster.yml) and [node-joining](ansible/playbooks/join_cluster.yml) playbooks successfully initialized the cluster and joined the remaining hosts individually. The shared status checks passed before and after joining. Corosync uses the dedicated transport network, with one vote per member and two required for quorum. Existing guests, storage and backup configuration were preserved. SSH access and the intended authentication controls were verified after formation.
+The [cluster creation](ansible/playbooks/create_cluster.yml) and [node-joining](ansible/playbooks/join_cluster.yml) playbooks successfully initialized the cluster and joined the remaining hosts individually. The shared status checks passed before and after joining. Corosync uses the dedicated transport network, with one vote per member and two required for quorum. Existing guests, storage and backup configuration were preserved. SSH access and the intended SSH settings were verified after formation.
 
-Controlled node shutdowns demonstrated that two members retain quorum, a single member loses quorum, and configuration access recovers when the other members return. Existing non-HA guest processes and states were preserved at the observation points. The [cluster validation record](docs/proxmox-cluster-validation.md) describes the results and limitations. Phase 3, cluster security and management, is next.
+Controlled node shutdowns demonstrated that two members retain quorum, a single member loses quorum, and configuration access recovers when the other members return. Existing non-HA guest processes and states were preserved at the observation points. The [cluster validation record](docs/proxmox-cluster-validation.md) describes the results and limitations. Phase 3 is underway.
 
-Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
+The first part of Phase 3 established the security baseline, centralized administrative identities, MFA, group-based permissions and a separate read-only API identity for future infrastructure provisioning. The Proxmox nftables host firewall is active on all three nodes. The rollout was performed one host at a time and validated through management connectivity, cluster health and workload access checks. The [security validation record](docs/proxmox-security-validation.md) explains the results and the limits of the tests.
+
+The next steps are permanent NFS library registration, backup and recovery improvements, and final security validation. Shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
 ## Documentation
 
@@ -74,8 +76,9 @@ Permanent Proxmox NFS storage registration, shared guest disks, automated Proxmo
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
 | [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the operational Corosync cluster. |
 | [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
-| [Ansible](ansible/README.md) | Control environment, dependency setup, example inventory, preflight and cluster formation. |
+| [Ansible](ansible/README.md) | Control environment, example inventory, preflight, cluster formation and firewall automation design. |
 | [Cluster validation](docs/proxmox-cluster-validation.md) | Formation, membership, quorum and controlled node recovery results. |
+| [Security validation](docs/proxmox-security-validation.md) | Identity, API authentication, firewall rollout and validation results. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
 Implementation code and architecture documentation will be added as each stage is tested. Public contributions contain reusable automation and illustrative configuration; live deployment values remain separate.

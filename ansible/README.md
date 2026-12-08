@@ -2,7 +2,7 @@
 
 Ansible provides a way to operate the homelab from a single control environment. It connects to the Proxmox hosts over SSH and executes tasks using Python on the managed hosts. Ansible itself does not need to be installed on the hypervisors.
 
-The initial implementation focuses on validating the manually configured infrastructure and automating Proxmox cluster formation. Network interfaces, storage and existing workloads are outside the scope of changes made during controller setup.
+The initial implementation focused on validating the manually configured infrastructure and automating Proxmox cluster formation. The next use of Ansible is staging and verifying the native Proxmox host firewall. Network interfaces, storage and existing workloads are outside the scope of changes made during controller setup.
 
 ## Control environment
 
@@ -218,7 +218,7 @@ The following commands change cluster state when executed normally. The creation
 
 ### Post-formation checks
 
-Cluster creation and joining can alter SSH configuration. Verify the effective configuration using `sshd -T`, retain public-key authentication, prohibit root password authentication, and disable password and keyboard-interactive authentication according to the deployment policy. Check fresh SSH connections and Ansible access before relying on the new configuration. The intended SSH baseline and administrative authentication controls were verified after formation.
+Cluster creation and joining can alter SSH configuration. Verify the effective configuration using `sshd -T`, retain public-key authentication, prohibit root password authentication, and disable password and keyboard-interactive authentication according to the deployment policy. Check fresh SSH connections and Ansible access before relying on the new configuration. The intended SSH baseline was verified after formation. Administrative MFA enrollment and centralized access management were handled separately during Phase 3.
 
 For routine checks, use read-only commands with an authorized local inventory:
 
@@ -239,6 +239,46 @@ The [cluster validation record](../docs/proxmox-cluster-validation.md) describes
 These are one-time formation playbooks, not general reconciliation or repair procedures. If a command or a subsequent check fails, inspect the actual cluster state from the seed and affected host before making any further changes. Useful read-only commands include `pvecm status`, `pvecm nodes` and `pvesh get /cluster/status --output-format json`. Keep their output and troubleshooting logs private.
 
 A failed verification can occur after a cluster-changing command has succeeded. Do not blindly rerun either playbook, force a join, override quorum, remove cluster configuration or weaken authentication to recover. Resolve any temporary authentication exception before investigating further. Recovery from an interrupted or partial join requires a separate decision.
+
+## Proxmox firewall automation
+
+Ansible manages the Proxmox firewall through the native `pvesh` API. This keeps firewall settings in the cluster filesystem and avoids introducing a separate host firewall configuration manager. The implementation uses the nftables backend.
+
+The firewall procedures below describe the implementation tested in the homelab. The deployment playbooks and live variables are not included in this documentation contribution.
+
+| Operation | Responsibility |
+| --- | --- |
+| Stage | Check cluster state and the initial rule lists. Write the shared policy once through the seed, explicitly disable host enforcement and prepare management allowances. Leave backend selection unchanged. |
+| Activate | Select one node, verify the staged policy and cluster state, check that guests are stopped if the backend must change, and enable enforcement only if needed. |
+| Verify | Check cluster health, firewall options, service activity and expected effective nftables rules without changing configuration. |
+
+Shared variables belong in a local inventory's `group_vars/proxmox.yml`. Any node-specific exceptions belong in the corresponding `host_vars` file. The policy includes an approved management source, the required administration ports and inbound and outbound defaults. A host that provides remote administration needs its own narrowly scoped exceptions. Keep the actual sources and overlay configuration outside the public repository.
+
+### Deployment sequence
+
+A new deployment starts by checking the existing rule lists, network access paths, guest firewall settings and independent console access. Stage the configuration with enforcement disabled. The global datacenter switch has cluster-wide effects, so review the host and guest settings before enabling it.
+
+The initial rollout enabled enforcement on an empty host, verified connectivity and quorum, then proceeded to the next host. The host with running workloads was handled during a maintenance window. Proxmox requires guest restarts when changing firewall backends, so the workloads were stopped before the transition and the intended running workloads were restored afterward.
+
+The single-node activation playbook requires an exact host limit, checks cluster membership and quorum, and refuses to switch backends when local guests are running or host enforcement has not been disabled. A pre-activation guard checks the staged allow rules against the expected policy before changing the node's settings. It is deliberately strict about missing, disabled, additional or unexpectedly constrained rules. The guard does not establish actual network reachability or replace an operator's review.
+
+### Verification and recovery
+
+The verification distinguishes configured settings from the rules loaded into the kernel. Useful read-only commands, run on an authorized host, include:
+
+```bash
+pvesh get /cluster/firewall/options --output-format json
+pvesh get "/nodes/$(hostname)/firewall/options" --output-format json
+systemctl is-active proxmox-firewall
+nft list tables
+nft list chain inet proxmox-firewall cluster-in
+```
+
+Inspect the node-specific rules as applicable. Follow the configuration checks with fresh SSH and certificate-verified HTTPS connections, Corosync status and workload connectivity tests. A service being active or an expected rule being present does not establish the full effective network policy.
+
+Keep independent console access during activation. If a host becomes inaccessible, use a reachable quorate node or its local console to disable that host's firewall enforcement through the Proxmox API and inspect the effective rules. Avoid disabling the cluster-wide firewall to resolve an isolated node problem. Do not flush the entire nftables ruleset, since other services may manage independent rules.
+
+The staging playbook completed successfully and the manual sequential rollout was validated. The read-only verification completed across all three hosts with no changes or failures. The activation playbook also completed its no-change path before the pre-activation guard was added. The added guard's live tests and the automated mutating activation path are not established by the recorded results. See the [security validation record](../docs/proxmox-security-validation.md).
 
 ## Implementation status
 
