@@ -1,0 +1,189 @@
+---
+- name: Activate Proxmox nftables firewall
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Require explicit single-node execution
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ansible_play_hosts_all | length == 1
+          - (ansible_limit | default('')) == inventory_hostname
+        fail_msg: "Select exactly one node using --limit."
+
+    - name: Verify existing cluster
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox'] }}"
+
+    - name: Read datacenter firewall options
+      ansible.builtin.command:
+        cmd: pvesh get /cluster/firewall/options --output-format json
+      register: cluster_options
+      changed_when: false
+
+    - name: Verify datacenter firewall prerequisites
+      ansible.builtin.assert:
+        that:
+          - (cluster_options.stdout | from_json).enable | default(0) | int == 1
+          - (cluster_options.stdout | from_json).policy_in == firewall_policy_in
+          - (cluster_options.stdout | from_json).policy_out == firewall_policy_out
+
+    - name: Read node firewall options
+      ansible.builtin.command:
+        cmd: >-
+          pvesh get /nodes/{{ inventory_hostname }}/firewall/options
+          --output-format json
+      register: node_options
+      changed_when: false
+
+    - name: Determine current firewall state
+      ansible.builtin.set_fact:
+        firewall_nftables_enabled: >-
+          {{ (node_options.stdout | from_json).nftables
+          | default(0) | bool }}
+        firewall_host_enabled: >-
+          {{ (node_options.stdout | from_json).enable
+          | default(1) | bool }}
+
+    - name: Check firewall service availability
+      ansible.builtin.command:
+        cmd: systemctl is-active proxmox-firewall
+      changed_when: false
+
+    - name: Validate backend transition prerequisites
+      when: not firewall_nftables_enabled
+      block:
+        - name: Require disabled host enforcement
+          ansible.builtin.assert:
+            that:
+              - not firewall_host_enabled
+            fail_msg: "Disable host enforcement before switching backends."
+
+        - name: Read local guest inventory
+          ansible.builtin.command:
+            cmd: >-
+              pvesh get /nodes/{{ inventory_hostname }}/{{ item }}
+              --output-format json
+          loop:
+            - qemu
+            - lxc
+          register: guest_inventory
+          changed_when: false
+
+        - name: Require all local guests to be stopped
+          ansible.builtin.assert:
+            that:
+              - >-
+                (item.stdout | from_json
+                | rejectattr('status', 'equalto', 'stopped')
+                | list | length) == 0
+            fail_msg: "Stop running guests before switching firewall backends."
+          loop: "{{ guest_inventory.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+    - name: Read staged datacenter firewall rules
+      ansible.builtin.command:
+        cmd: pvesh get /cluster/firewall/rules --output-format json
+      register: staged_cluster_rules
+      changed_when: false
+
+    - name: Read staged node firewall rules
+      ansible.builtin.command:
+        cmd: >-
+          pvesh get /nodes/{{ inventory_hostname }}/firewall/rules
+          --output-format json
+      register: staged_node_rules
+      changed_when: false
+
+    - name: Require exactly the expected datacenter management ports
+      ansible.builtin.assert:
+        that:
+          - >-
+            (staged_cluster_rules.stdout | from_json
+            | map(attribute='dport') | map('string') | sort)
+            == (firewall_management_ports | map('string') | sort)
+        fail_msg: "Unexpected or missing datacenter firewall rules."
+
+    - name: Verify staged datacenter management rules
+      ansible.builtin.assert:
+        that:
+          - item.enable | default(0) | int == 1
+          - item.type == 'in'
+          - item.action == 'ACCEPT'
+          - item.proto == 'tcp'
+          - item.source == firewall_management_source
+          - not item.get('iface')
+          - not item.get('dest')
+          - not item.get('sport')
+          - not item.get('macro')
+          - not item.get('errors')
+        fail_msg: "Unsafe or unexpected datacenter management rule."
+      loop: "{{ staged_cluster_rules.stdout | from_json }}"
+
+    - name: Require exactly the expected node firewall ports
+      ansible.builtin.assert:
+        that:
+          - >-
+            (staged_node_rules.stdout | from_json
+            | map(attribute='dport') | map('string') | sort)
+            == (expected_node_ports | map('string') | sort)
+        fail_msg: "Unexpected or missing node firewall rules."
+      vars:
+        expected_node_ports: >-
+          {{ firewall_management_ports + [firewall_tailscale_transport_port]
+          if firewall_tailscale_source is defined else [] }}
+
+    - name: Verify staged Tailscale rules
+      ansible.builtin.assert:
+        that:
+          - item.enable | default(0) | int == 1
+          - item.type == 'in'
+          - item.action == 'ACCEPT'
+          - not item.get('dest')
+          - not item.get('sport')
+          - not item.get('macro')
+          - not item.get('errors')
+          - >-
+            (item.proto == 'tcp'
+            and (item.dport | string) in firewall_management_ports
+            and item.get('source') == firewall_tailscale_source
+            and item.get('iface') == firewall_tailscale_interface)
+            or (item.proto == 'udp'
+            and (item.dport | string) == (firewall_tailscale_transport_port | string)
+            and not item.get('source')
+            and not item.get('iface'))
+        fail_msg: "Unsafe or unexpected Tailscale rule."
+      loop: "{{ staged_node_rules.stdout | from_json }}"
+      when: firewall_tailscale_source is defined
+
+    - name: Activate nftables host firewall
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - set
+          - "/nodes/{{ inventory_hostname }}/firewall/options"
+          - --nftables
+          - "1"
+          - --enable
+          - "1"
+      when: not firewall_nftables_enabled or not firewall_host_enabled
+
+    - name: Wait for effective nftables policy
+      ansible.builtin.command:
+        cmd: nft list chain inet proxmox-firewall cluster-in
+      register: firewall_rules
+      changed_when: false
+      until:
+        - firewall_rules.rc == 0
+        - "'drop' in (firewall_rules.stdout_lines | map('trim') | list)"
+      retries: 15
+      delay: 2
+
+- name: Verify activated firewall
+  ansible.builtin.import_playbook: verify_firewall.yml
+

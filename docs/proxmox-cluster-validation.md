@@ -8,7 +8,7 @@ The standalone preflight validated inventory topology, software consistency, hos
 
 The [creation playbook](../ansible/playbooks/create_cluster.yml) initialized the original host. Its shared status verifier retried read-only status checks while the cluster converged, then confirmed the single-member cluster. The [joining playbook](../ansible/playbooks/join_cluster.yml) added the two empty hosts sequentially and verified membership, online state and quorum before and after each join. Both playbooks completed without failed or unreachable hosts. The existing guest and storage configuration was preserved.
 
-Controller access and the intended administrative authentication settings were verified after formation. Cluster formation can modify the SSH daemon configuration, so the effective SSH settings and fresh connections need to be checked rather than assuming the pre-formation configuration was retained.
+Controller access and the intended SSH settings were verified after formation. MFA enrollment and validation belong to the subsequent security phase. Cluster formation can modify the SSH daemon configuration, so the effective SSH settings and fresh connections need to be checked rather than assuming the pre-formation configuration was retained.
 
 ## Post-formation validation
 
@@ -49,4 +49,4 @@ The tests verified graceful node unavailability, quorum enforcement and normal m
 
 The [Ansible formation procedure](../ansible/README.md#cluster-formation) is retained for reference. It is not a routine health check or recovery procedure for the formed cluster. Future disruptive tests need separate authorization and a review of current workloads, backup activity, HA configuration and recovery access.
 
-Phase 3 focuses on cluster security and management. Permanent NFS registration, shared guest storage, HA, infrastructure provisioning and Kubernetes remain separate work.
+Phase 3 is underway. The [security validation record](proxmox-security-validation.md) covers identity management, API access and host firewall enforcement. Permanent NFS registration, backup management, shared guest storage, HA, infrastructure provisioning and Kubernetes remain separate work.

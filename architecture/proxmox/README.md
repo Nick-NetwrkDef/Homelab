@@ -82,7 +82,7 @@ The correct Intel or AMD microcode package is installed on each machine, and all
 
 Firmware maintenance and IOMMU validation are separate from the initial cluster deployment. GPU passthrough will require its own hardware and virtualization checks.
 
-Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem. Cluster-wide access management is the next implementation phase. This separates local host administration from shared cluster configuration.
+Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem. Cluster-wide access management was configured after formation. This separates local host administration from shared cluster configuration.
 
 ### Ansible control environment
 
@@ -90,11 +90,27 @@ Ansible runs from a Linux environment outside the Proxmox hosts and connects to 
 
 The initial automation uses a dedicated, passphrase-protected SSH key with host identity verification and noninteractive authentication. Cluster administration requires root-level privileges. The example inventory uses root public-key authentication; the design disables password authentication on the hosts and agent forwarding on the controller. Access to the Management network and the private key must be restricted to authorized operators. Proxmox manages root authorized keys as part of its configuration, so existing keys and managed files should be preserved and access verified again after a node joins.
 
-The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing, controller SSH and all six directed peer SSH connections have been verified. The intended SSH baseline and administrative authentication controls were verified again after formation. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
+The inventory separates the initial cluster member from the joining hosts and records the intended Corosync address independently of the SSH connection address. Inventory parsing, controller SSH and all six directed peer SSH connections have been verified. The intended SSH baseline was verified again after formation. Centralized administrative identities and MFA were configured during Phase 3. See the [Ansible documentation](../../ansible/README.md) for the reusable setup and example inventory.
 
 The [cluster preflight](../../ansible/playbooks/preflight.yml) validates inventory topology on the controller before inspecting each host over SSH. It compares Proxmox manager builds and running kernels across the hosts rather than requiring specific versions. It also checks the required Proxmox services, interface addresses, routing, peer reachability and the absence of existing Corosync configuration. The joining nodes must contain no guests, and the seed's existing guest IDs are reported so they can be compared after cluster formation.
 
 The automated checks passed during homelab testing. Time synchronization, system health and backup readiness remain manual prerequisites. The preflight does not create a cluster or repair failed checks.
+
+## Identity and API access
+
+The Proxmox authentication realm provides an identity that can be used across cluster members without requiring a corresponding Linux account on every host. Linux PAM authentication, local privileges and SSH remain separate from Proxmox role-based access control.
+
+| Identity type | Intended use |
+| --- | --- |
+| Named administrator | Everyday web administration through a group-based Administrator assignment and MFA |
+| Built-in privileged administrator | Host administration and recovery, with Proxmox MFA and separate public-key SSH authentication |
+| Dedicated API identity | Infrastructure automation through a scoped, privilege-separated token |
+
+Human administration and automation use different credentials. TOTP and recovery keys protect the active human Proxmox accounts. Ansible continues to use its dedicated SSH key rather than the personal administrator's credentials. The future OpenTofu provider has a separate API identity with audit-only privileges at this stage.
+
+A privilege-separated Proxmox API token can only exercise permissions granted to both its parent user and the token. This makes it possible to grant the automation the permissions it needs without giving it unrestricted administrative access. Provisioning privileges will be defined once the OpenTofu resources are introduced.
+
+The controller verifies HTTPS using the public cluster CA and the node certificate's identity. During validation, a certificate identity mismatch required correction before the API test could succeed. The resolution preserved the cluster CA and did not disable certificate verification. Authenticated, read-only API requests succeeded on all three nodes. The test used curl; OpenTofu provider installation and resource provisioning remain part of the next phase.
 
 ## Storage architecture
 
@@ -143,7 +159,7 @@ The same host-side bridge and transport interface design is in place on the Thin
 
 The separate transport VLAN provides a distinct network for cluster coordination. It does not provide a separate cable, switch or guaranteed bandwidth. All three hosts still depend on the same switching infrastructure, and heavy traffic on a shared NIC could affect cluster communication.
 
-The UniFi firewall controls routed connections between VLANs. A specific policy allows the Proxmox hosts to reach PBS over TCP 8007 and permits the associated return traffic. The rest of the firewall boundaries are described in the network architecture document. Same-VLAN traffic does not normally cross the gateway, so host-level firewalls and service authentication remain relevant.
+The UniFi firewall controls routed connections between VLANs. A specific policy allows the Proxmox hosts to reach PBS over TCP 8007 and permits the associated return traffic. The rest of the firewall boundaries are described in the network architecture document. Same-VLAN traffic does not normally cross the gateway. All three hypervisors now use the native Proxmox nftables host firewall, with default-deny inbound and default-allow outbound policies. The host firewall complements UniFi by filtering traffic that reaches the hypervisor itself. Shared policy and host-specific exceptions are described in the [network architecture](../network/README.md#proxmox-host-firewall).
 
 ## Backup and recovery
 
