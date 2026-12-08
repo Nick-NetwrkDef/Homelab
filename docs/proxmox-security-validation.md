@@ -46,4 +46,4 @@ The [Ansible documentation](../ansible/README.md#proxmox-firewall-automation) de
 
 The firewall tests establish representative management access, host filtering, cluster health and connectivity for the running workloads. They do not establish every possible allowed or denied network path, all guest-level policies, uninterrupted application availability or independent backup recovery. Further testing requires separate authorization and consideration of running workloads.
 
-Phase 3 continues with NAS library registration, backup and recovery management, and final security validation before infrastructure provisioning begins.
+Phase 3F subsequently registered and validated the shared NFS library; see the [storage validation record](proxmox-storage-validation.md). Backup and recovery management and final security validation remain before infrastructure provisioning begins.

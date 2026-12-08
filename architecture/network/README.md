@@ -143,7 +143,7 @@ Enterprise Wi-Fi authentication can assign a VLAN through RADIUS independently o
 
 Proxmox Backup Server belongs to Storage VLAN 70. Proxmox connects to it across the gateway using the backup service rather than treating the backup system as another management workstation. PBS connectivity, application backups and a guest restore have been tested. The [Proxmox architecture](../proxmox/README.md#backup-and-recovery) describes the recovery design.
 
-The QNAP NAS also belongs to Storage VLAN 70. Its NFS export is restricted to the Proxmox hosts through UniFi, QuFirewall and NFS host permissions. Connectivity and shared file access have been verified, but permanent Proxmox storage registration remains pending. The [storage architecture](../storage/README.md) explains how the NAS handles file storage, snapshots and its own off-site backups.
+The QNAP NAS also belongs to Storage VLAN 70. Its NFS export is restricted to the Proxmox hosts through UniFi, QuFirewall and NFS host permissions. Permanent Proxmox storage registration is complete. TCP 2049 connectivity was verified again from every host after the host firewall rollout. Cross-node write and read tests then confirmed access through the Proxmox-managed NFS mounts. The [storage architecture](../storage/README.md) explains how the NAS handles file storage, snapshots and its own off-site backups.
 
 This separation limits who can reach storage and backup interfaces. It does **not** make backups independent of the hardware they run on. If a backup VM and its underlying datastore share the same failed physical host, a VLAN will not recover them. Storage design still needs independent backup copies, suitable retention and periodic restore testing.
 

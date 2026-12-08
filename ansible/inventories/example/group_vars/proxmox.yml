@@ -8,3 +8,12 @@ firewall_policy_out: ACCEPT
 firewall_management_ports:
   - "22"
   - "8006"
+
+# Illustrative shared NFS library. Replace the ID, address and export as appropriate.
+nfs_storage_id: example-library
+nfs_storage_server: 10.200.70.10
+nfs_storage_export: /example-library
+nfs_storage_options: vers=4.1
+nfs_storage_content:
+  - iso
+  - vztmpl

@@ -120,13 +120,14 @@ Each host currently uses its own NVMe SSD. Proxmox divides that disk into operat
 | --- | --- | --- |
 | `local` | Directory storage on the host root filesystem | ISO images, container templates and other supported files, including local backup archives when used. |
 | `local-lvm` | LVM-thin block storage | VM virtual disks and LXC root filesystems. |
+| Shared NFS library | NFSv4.1 storage on the QNAP NAS | ISO images and LXC templates only. |
 | `pbs-backup` (example ID) | Proxmox Backup Server storage | Backup snapshots written to the Wasabi-backed datastore. |
 
 The desktop has approximately 338 GiB of LVM-thin capacity, and each ThinkCentre has approximately 141 GiB. Thin provisioning allocates physical storage as guest data is written, rather than immediately consuming the entire virtual disk size. Both data and metadata utilization need to be monitored because exhausting either can affect guests using that pool.
 
 The local storage IDs are consistent across the hosts, but the underlying disks are independent. Local storage and backup access were confirmed after clustering. A cluster does not turn three LVM-thin pools into shared storage. Moving a guest to another host requires transferring its disks or restoring a backup unless another storage mechanism has been configured.
 
-The QNAP NAS now provides a separate NFSv4.1 export intended for ISO images and LXC templates. Shared read and write access was verified from all three hosts using temporary mounts. Permanent storage registration remains pending after cluster formation, and guest disks remain on local SSDs. See the [storage architecture](../storage/README.md) for the NAS design and its access controls.
+The QNAP NAS provides a separate NFSv4.1 export registered as shared Proxmox storage. The [registration playbook](../../ansible/playbooks/configure_nfs_storage.yml) checks all three hosts and runs the storage registration command once through the seed. The storage definition is shared through pmxcfs, and Proxmox manages the mount on each node. All three hosts reported active storage and successfully read and wrote shared files through the permanent mounts. The allowed content types are ISO images and LXC templates; guest disks remain on local SSDs and PBS remains separate. See the [storage architecture](../storage/README.md) and [storage validation record](../../docs/proxmox-storage-validation.md) for the access controls and deployment results.
 
 Local backup archives previously occupied approximately 60 GiB of the desktop's root filesystem. They were removed after current application backups were verified and a restore was tested. Routine application backups now go to PBS rather than accumulating on the same disk as the hypervisor.
 
@@ -227,7 +228,7 @@ K3s is planned to run in VMs provisioned on Proxmox, with its node interfaces on
 
 Corosync coordinates the hypervisor cluster. A future highly available K3s control plane will have its own distributed datastore and quorum through embedded etcd. Cilium is planned for pod networking and network policy, and Hubble for observing workload traffic. These components operate at different layers and do not replace Corosync.
 
-The three-node virtualization cluster is operational, with centralized management and tested connectivity. Cluster security and management are next. Permanent NFS registration, Kubernetes, automated provisioning and HA remain separate work.
+The three-node virtualization cluster is operational, with centralized management, host firewall enforcement and a shared NFS library. Backup and recovery management remain part of Phase 3. Kubernetes, automated provisioning and HA remain separate work.
 
 ## References
 

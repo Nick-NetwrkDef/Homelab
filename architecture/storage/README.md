@@ -2,7 +2,7 @@
 
 The storage layer of the homelab consists of local disks on the Proxmox hosts, a dedicated QNAP NAS and Proxmox Backup Server (PBS). Each has a different role. The hosts provide storage for running virtual machines and containers, the NAS provides shared file storage, and PBS handles workload backups and recovery.
 
-I configured the NAS before creating the Proxmox cluster so that the storage service could be tested independently of the cluster. The NAS is operational, NFS access has been tested from all three Proxmox hosts, and a restore from its off-site backup has been completed. Permanent Proxmox storage registration and Kubernetes storage are still planned.
+I configured the NAS before creating the Proxmox cluster so that the storage service could be tested independently of the cluster. The NAS is operational, NFS access has been tested from all three Proxmox hosts, and a restore from its off-site backup has been completed. The NAS library is now registered as shared Proxmox storage. Kubernetes storage is still planned.
 
 The [network architecture](../network/README.md) describes the VLANs and firewall boundaries, and the [Proxmox architecture](../proxmox/README.md) describes the host storage and workload backup design. This document focuses on the NAS and its relationship to those systems. Live deployment values and configuration exports are kept outside this repository.
 
@@ -68,7 +68,23 @@ The first shared storage integration uses NFSv4.1. The export is restricted to t
 
 NFS uses AUTH_SYS for this export, which means the server relies on Unix user and group identities supplied by the client. Root squashing maps requests from a remote root user to a restricted local identity rather than preserving root privileges on the export. Root squashing does not provide cryptographic client authentication or encrypt the network traffic. The authorized hosts must still be trusted, and the export's file permissions remain part of its access control.
 
-All three standalone Proxmox hosts mounted the same export using NFSv4.1 and verified cross-host read and write access. The root identity mapping was verified through file ownership, and an unauthorized client could not connect to the NFS port. The temporary mounts were removed after testing. Proxmox will manage the permanent mount when the storage is registered. The cluster is operational, but registration remains pending.
+All three standalone Proxmox hosts previously mounted the same export using NFSv4.1 and verified cross-host read and write access. The root identity mapping was verified through file ownership, and an unauthorized client could not connect to the NFS port. The temporary mounts were removed after testing.
+
+### Permanent Proxmox storage registration
+
+After cluster formation and the host firewall rollout, the [Ansible registration playbook](../../ansible/playbooks/configure_nfs_storage.yml) registered the existing export once in the cluster-wide storage configuration. Proxmox manages the permanent mount on each node.
+
+| Setting | Design |
+| --- | --- |
+| Backend | Shared NFS storage |
+| Protocol | NFSv4.1 over TCP |
+| Mount behavior | Read/write, hard mount |
+| Content | ISO images (`iso`) and LXC templates (`vztmpl`) |
+| Availability | Active on all three cluster members |
+
+The library uses the standard Proxmox content directories, `template/iso` and `template/cache`. It is not enabled for VM disks, container root filesystems, backups or snippets. An outage of the NAS can interrupt library operations, but normal guest disk access remains local to the hypervisors.
+
+Each host successfully wrote a test file and read the files from the other hosts. The files were owned by the restricted storage identity rather than root, consistent with the configured root squash mapping. The temporary files and directory were removed and their absence verified. The [storage validation record](../../docs/proxmox-storage-validation.md) describes the checks and their limitations.
 
 ## Data protection and recovery
 
@@ -112,7 +128,7 @@ A controlled reboot was completed after configuration. The volume unlocked autom
 
 ## Relationship to Proxmox and Kubernetes
 
-The immediate use of the NAS is shared ISO and LXC template storage for Proxmox. VM disks and container root filesystems remain on local SSDs. The Corosync cluster is operational. The NFS library can be registered through the cluster-wide Proxmox storage configuration in a separate authorized change. The NAS does not provide Corosync quorum, replicate local guest disks or make the Proxmox cluster highly available.
+The immediate use of the NAS is shared ISO and LXC template storage for Proxmox. VM disks and container root filesystems remain on local SSDs. The Corosync cluster is operational. The NFS library has been registered through the cluster-wide Proxmox storage configuration. The NAS does not provide Corosync quorum, replicate local guest disks or make the Proxmox cluster highly available.
 
 K3s will have a different storage requirement. Kubernetes workloads that need persistent shared files may use a dedicated NFS export through a CSI driver, while databases and other workloads with latency or consistency requirements need a separate storage decision. The Kubernetes export, client permissions and network access will be defined during that implementation rather than reusing the Proxmox library.
 
