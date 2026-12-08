@@ -1,0 +1,6 @@
+---
+# Illustrative only. The documentation address is not a usable Tailscale peer.
+# Replace all values with the approved seed host's actual overlay settings.
+firewall_tailscale_interface: tailscale0
+firewall_tailscale_source: 192.0.2.10/32
+firewall_tailscale_transport_port: "41641"

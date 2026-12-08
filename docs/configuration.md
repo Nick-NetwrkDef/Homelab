@@ -10,12 +10,12 @@ Use the [Ansible setup instructions](../ansible/README.md) to install the locked
 
 ```bash
 mkdir -p ansible/inventories/local
-cp -n ansible/inventories/example/hosts.yml ansible/inventories/local/hosts.yml
+cp -nR ansible/inventories/example/. ansible/inventories/local/
 chmod 600 ansible/inventories/local/hosts.yml
 git check-ignore -v ansible/inventories/local/hosts.yml
 ```
 
-Replace the illustrative values with the intended deployment values and set the SSH key path for the operator's own key. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
+Replace the illustrative host and firewall variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
 
 Run Ansible commands from the `ansible/` directory. The project does not select a default inventory, so commands must specify the intended inventory explicitly.
 
@@ -38,7 +38,7 @@ Use an authorized local inventory and follow the [formation procedure](../ansibl
 
 ## Firewall and API configuration
 
-Shared Ansible firewall policy variables belong in the ignored local inventory's `group_vars` directory. Use `host_vars` for exceptions that apply to a particular host. Keep actual management sources, overlay addresses and rule exports outside this repository. Review the configured and effective rules before changing the policy.
+Shared Ansible firewall policy variables belong in the ignored local inventory's `group_vars` directory. Use `host_vars` for exceptions that apply to a particular host. The [example shared policy](../ansible/inventories/example/group_vars/proxmox.yml) and [example seed exceptions](../ansible/inventories/example/host_vars/server.yml) document the input variables without exposing deployment values. Keep actual management sources, overlay addresses and rule exports outside this repository. Review the configured and effective rules before changing the policy.
 
 The [firewall automation design](../ansible/README.md#proxmox-firewall-automation) separates policy staging, controlled single-node activation and read-only verification. Activation requires explicit authorization, independent recovery access and a review of the current cluster and guest state. The cluster-wide switch is a separate operator decision.
 
@@ -83,7 +83,7 @@ Each implementation stage follows the same sequence:
 1. Implement the operational code and configuration in the separate private implementation environment.
 2. Test the changes against the homelab and verify functionality and security.
 3. Review and merge the private pull request.
-4. Prepare an independent public contribution from the current public `main`, including only reviewed reusable code and sanitized documentation.
+4. Prepare an independent public contribution from the current public `main`. Compare the tracked file trees so each reusable script and configuration has a public counterpart. Use sanitized documentation and illustrative inputs in place of deployment-specific files; leave credentials, state, raw exports and private operational evidence out of the public tree.
 5. Review the public pull request, verify Gitleaks and other applicable checks, and merge after approval.
 6. Proceed to the next implementation stage.
 

@@ -43,12 +43,12 @@ To prepare a deployment inventory, create a local copy:
 
 ```bash
 mkdir -p inventories/local
-cp -n inventories/example/hosts.yml inventories/local/hosts.yml
+cp -nR inventories/example/. inventories/local/
 chmod 600 inventories/local/hosts.yml
 git check-ignore -v inventories/local/hosts.yml
 ```
 
-Edit the local file to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. Never run remote tasks against the example inventory, whose addresses are for illustration only. Keep deployment values and credentials outside the tracked files.
+Edit the local inventory to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. The recursive copy also includes the example firewall group and host variables; review and replace their illustrative values before any firewall operation. If the seed hostname differs from the example, rename its host variable file to match the inventory. Existing files are not overwritten by the copy, so review them for stale settings. Never run remote tasks against the example inventory. Keep deployment values and credentials outside the tracked files.
 
 ## SSH authentication
 
@@ -244,25 +244,72 @@ A failed verification can occur after a cluster-changing command has succeeded. 
 
 Ansible manages the Proxmox firewall through the native `pvesh` API. This keeps firewall settings in the cluster filesystem and avoids introducing a separate host firewall configuration manager. The implementation uses the nftables backend.
 
-The firewall procedures below describe the implementation tested in the homelab. The deployment playbooks and live variables are not included in this documentation contribution.
+The reusable playbooks below contain the same deployment logic used in the homelab. Actual values are supplied through an ignored local inventory. The original staging and verification were tested during deployment; the added pre-activation guard and the automated mutating path have the limitations described in the validation record.
 
-| Operation | Responsibility |
+| Playbook | Responsibility |
 | --- | --- |
-| Stage | Check cluster state and the initial rule lists. Write the shared policy once through the seed, explicitly disable host enforcement and prepare management allowances. Leave backend selection unchanged. |
-| Activate | Select one node, verify the staged policy and cluster state, check that guests are stopped if the backend must change, and enable enforcement only if needed. |
-| Verify | Check cluster health, firewall options, service activity and expected effective nftables rules without changing configuration. |
+| [configure_firewall.yml](playbooks/configure_firewall.yml) | Check cluster state and initial rule lists. Write the shared policy once through the seed, explicitly disable host enforcement and prepare management allowances. Leave backend selection unchanged. |
+| [activate_firewall.yml](playbooks/activate_firewall.yml) | Select one node, verify the staged policy and cluster state, require stopped guests if the backend must change, and enable enforcement only if needed. |
+| [verify_firewall.yml](playbooks/verify_firewall.yml) | Check cluster health, firewall options, service activity and expected effective nftables rules without changing configuration. |
 
-Shared variables belong in a local inventory's `group_vars/proxmox.yml`. Any node-specific exceptions belong in the corresponding `host_vars` file. The policy includes an approved management source, the required administration ports and inbound and outbound defaults. A host that provides remote administration needs its own narrowly scoped exceptions. Keep the actual sources and overlay configuration outside the public repository.
+The example inventory includes the following inputs. They must be reviewed and replaced in the ignored local inventory before using the firewall playbooks.
+
+| Example file | Variables |
+| --- | --- |
+| [group_vars/proxmox.yml](inventories/example/group_vars/proxmox.yml) | Authorized workstation IPv4 /32, DROP inbound and ACCEPT outbound policies, management ports as strings |
+| [host_vars/server.yml](inventories/example/host_vars/server.yml) | Seed's Tailscale interface, authorized peer IPv4 /32 and UDP transport port as a string |
+
+The example management source belongs to the illustrative Trusted Devices network. The example overlay source uses a documentation-only IPv4 address and is not a usable Tailscale peer. Replace both with the actual authorized addresses. The staging playbook assumes a three-node cluster and a Tailscale endpoint on the seed; the other two hosts have no custom node firewall rules. This is an initial policy rather than a general firewall role for arbitrary topologies. Review and adapt the implementation if those assumptions differ. Keep actual management sources and overlay settings outside the public repository.
 
 ### Deployment sequence
 
-A new deployment starts by checking the existing rule lists, network access paths, guest firewall settings and independent console access. Stage the configuration with enforcement disabled. The global datacenter switch has cluster-wide effects, so review the host and guest settings before enabling it.
+The firewall is already deployed in the homelab. The following procedure is for a separately authorized new deployment, not routine operation. Use the full authorized local inventory for staging and verification, and an exact single-node limit for activation.
+
+Before connecting to any host, inspect the illustrative inventory and check the playbook syntax from `ansible/`:
+
+```bash
+uv run --locked ansible-inventory -i inventories/example/hosts.yml --graph
+
+for playbook in configure_firewall activate_firewall verify_firewall; do
+  uv run --locked ansible-playbook \
+    -i inventories/example/hosts.yml \
+    "playbooks/${playbook}.yml" --syntax-check || break
+done
+```
+
+These are static checks only. Do not run live tasks against the illustrative inventory.
+
+A new deployment starts by checking the existing rule lists, network access paths, guest firewall settings and independent console access. After reviewing the actual local inventory and authorizing staging, run:
+
+```bash
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/configure_firewall.yml
+```
+
+Staging requires disabled datacenter enforcement and empty custom rules. It writes rules and is not idempotent; do not rerun it on an active or partially staged firewall. Review the staged rule lists and options. Confirm enforcement is disabled on each host and guest-level filtering is in the intended state before separately authorizing the global datacenter switch. The switch affects the whole cluster and remains a manual operator decision.
 
 The initial rollout enabled enforcement on an empty host, verified connectivity and quorum, then proceeded to the next host. The host with running workloads was handled during a maintenance window. Proxmox requires guest restarts when changing firewall backends, so the workloads were stopped before the transition and the intended running workloads were restored afterward.
 
-The single-node activation playbook requires an exact host limit, checks cluster membership and quorum, and refuses to switch backends when local guests are running or host enforcement has not been disabled. A pre-activation guard checks the staged allow rules against the expected policy before changing the node's settings. It is deliberately strict about missing, disabled, additional or unexpectedly constrained rules. The guard does not establish actual network reachability or replace an operator's review.
+The single-node activation playbook requires an exact host limit, checks cluster membership and quorum, and refuses to switch backends when local guests are running or host enforcement has not been disabled. A pre-activation guard checks the staged allow rules against the expected policy before changing the node's settings. It is deliberately strict about missing, disabled, additional or unexpectedly constrained rules. The guard does not establish actual network reachability or replace an operator's review. After datacenter activation, run the activation playbook for one authorized node (the host below is the illustrative inventory name; use the corresponding local name):
+
+```bash
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/activate_firewall.yml --limit pve-02
+```
+
+The activation task skips a node whose backend and enforcement are already enabled. It imports the verification playbook using the same host limit. Confirm fresh access, cluster status and any restarted workloads before proceeding to the next node. Do not use variable overrides or task-selection options to bypass the safeguards. The playbook does not stop or start guests or roll back failed activation automatically.
 
 ### Verification and recovery
+
+Run the read-only verification against the entire authorized local inventory:
+
+```bash
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/verify_firewall.yml
+```
 
 The verification distinguishes configured settings from the rules loaded into the kernel. Useful read-only commands, run on an authorized host, include:
 

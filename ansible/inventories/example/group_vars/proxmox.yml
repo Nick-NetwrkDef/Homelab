@@ -1,0 +1,10 @@
+---
+# Illustrative only. Replace with the authorized workstation's actual IPv4 /32.
+firewall_management_source: 10.200.90.10/32
+
+firewall_policy_in: DROP
+firewall_policy_out: ACCEPT
+
+firewall_management_ports:
+  - "22"
+  - "8006"

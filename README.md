@@ -65,7 +65,7 @@ The [cluster creation](ansible/playbooks/create_cluster.yml) and [node-joining](
 
 Controlled node shutdowns demonstrated that two members retain quorum, a single member loses quorum, and configuration access recovers when the other members return. Existing non-HA guest processes and states were preserved at the observation points. The [cluster validation record](docs/proxmox-cluster-validation.md) describes the results and limitations. Phase 3 is underway.
 
-The first part of Phase 3 established the security baseline, centralized administrative identities, MFA, group-based permissions and a separate read-only API identity for future infrastructure provisioning. The Proxmox nftables host firewall is active on all three nodes. The rollout was performed one host at a time and validated through management connectivity, cluster health and workload access checks. The [security validation record](docs/proxmox-security-validation.md) explains the results and the limits of the tests.
+The first part of Phase 3 established the security baseline, centralized administrative identities, MFA, group-based permissions and a separate read-only API identity for future infrastructure provisioning. The Proxmox nftables host firewall is active on all three nodes. The rollout was performed one host at a time and validated through management connectivity, cluster health and workload access checks. The reusable [firewall staging](ansible/playbooks/configure_firewall.yml), [single-node activation](ansible/playbooks/activate_firewall.yml) and [verification](ansible/playbooks/verify_firewall.yml) playbooks are included with illustrative inventory variables. The [security validation record](docs/proxmox-security-validation.md) explains the results and the limits of the tests.
 
 The next steps are permanent NFS library registration, backup and recovery improvements, and final security validation. Shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
 
@@ -76,7 +76,7 @@ The next steps are permanent NFS library registration, backup and recovery impro
 | [Network architecture](architecture/network/README.md) | VLANs, routing, firewall boundaries and remote access. |
 | [Proxmox architecture](architecture/proxmox/README.md) | Physical hosts, virtualization, storage, backup and recovery, and the operational Corosync cluster. |
 | [Storage architecture](architecture/storage/README.md) | NAS storage, NFS access, snapshots, off-site backups and planned infrastructure integrations. |
-| [Ansible](ansible/README.md) | Control environment, example inventory, preflight, cluster formation and firewall automation design. |
+| [Ansible](ansible/README.md) | Control environment, example inventory, preflight, cluster formation and reusable firewall playbooks. |
 | [Cluster validation](docs/proxmox-cluster-validation.md) | Formation, membership, quorum and controlled node recovery results. |
 | [Security validation](docs/proxmox-security-validation.md) | Identity, API authentication, firewall rollout and validation results. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |

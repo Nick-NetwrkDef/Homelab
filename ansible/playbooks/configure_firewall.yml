@@ -1,0 +1,149 @@
+
+---
+- name: Stage Proxmox firewall configuration
+  hosts: proxmox_seed
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Verify execution scope
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - groups['proxmox_seed'] | length == 1
+          - groups['proxmox'] | length == 3
+
+    - name: Verify existing cluster
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox'] }}"
+
+    - name: Read datacenter firewall options
+      ansible.builtin.command:
+        cmd: pvesh get /cluster/firewall/options --output-format json
+      register: cluster_options
+      changed_when: false
+
+    - name: Require disabled datacenter firewall
+      ansible.builtin.assert:
+        that:
+          - (cluster_options.stdout | from_json).enable | default(0) | int == 0
+
+    - name: Read existing datacenter firewall rules
+      ansible.builtin.command:
+        cmd: pvesh get /cluster/firewall/rules --output-format json
+      register: cluster_rules
+      changed_when: false
+
+    - name: Read existing node firewall rules
+      ansible.builtin.command:
+        cmd: >-
+          pvesh get /nodes/{{ item }}/firewall/rules
+          --output-format json
+      loop: "{{ groups['proxmox'] }}"
+      register: node_rules
+      changed_when: false
+
+    - name: Require empty datacenter rule set
+      ansible.builtin.assert:
+        that:
+          - cluster_rules.stdout | from_json | length == 0
+
+    - name: Require empty node rule sets
+      ansible.builtin.assert:
+        that:
+          - item.stdout | from_json | length == 0
+      loop: "{{ node_rules.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stage disabled datacenter policy
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - set
+          - /cluster/firewall/options
+          - --enable
+          - "0"
+          - --policy_in
+          - "{{ firewall_policy_in }}"
+          - --policy_out
+          - "{{ firewall_policy_out }}"
+
+    - name: Explicitly disable host firewall enforcement
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - set
+          - "/nodes/{{ item }}/firewall/options"
+          - --enable
+          - "0"
+      loop: "{{ groups['proxmox'] }}"
+
+    - name: Allow local administrative access
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - create
+          - /cluster/firewall/rules
+          - --type
+          - in
+          - --action
+          - ACCEPT
+          - --source
+          - "{{ firewall_management_source }}"
+          - --proto
+          - tcp
+          - --dport
+          - "{{ item }}"
+          - --enable
+          - "1"
+      loop: "{{ firewall_management_ports }}"
+
+    - name: Allow emergency Tailscale administration
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - create
+          - "/nodes/{{ inventory_hostname }}/firewall/rules"
+          - --type
+          - in
+          - --action
+          - ACCEPT
+          - --iface
+          - "{{ firewall_tailscale_interface }}"
+          - --source
+          - "{{ firewall_tailscale_source }}"
+          - --proto
+          - tcp
+          - --dport
+          - "{{ item }}"
+          - --enable
+          - "1"
+      loop: "{{ firewall_management_ports }}"
+
+    - name: Allow Tailscale tunnel transport
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - create
+          - "/nodes/{{ inventory_hostname }}/firewall/rules"
+          - --type
+          - in
+          - --action
+          - ACCEPT
+          - --proto
+          - udp
+          - --dport
+          - "{{ firewall_tailscale_transport_port }}"
+          - --enable
+          - "1"
+
+    - name: Report staging completion
+      ansible.builtin.debug:
+        msg: >-
+          Firewall configuration staged.
+          Datacenter and host enforcement remain disabled.
+          No firewall backend switches were performed.

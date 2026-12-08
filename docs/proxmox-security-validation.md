@@ -40,7 +40,7 @@ The one-time policy staging operation completed with no failed or unreachable ho
 
 The read-only verification play completed with 35 successful tasks and no changes or failures. A subsequent no-change activation run on an already-configured host also passed. The activation playbook was later extended with checks that reject unexpected or missing staged allow rules before changing the node's configuration. The recorded live results precede that guard, and the automated mutating activation path was not exercised. The working firewall was left in place.
 
-The [Ansible documentation](../ansible/README.md#proxmox-firewall-automation) describes the staging, activation, verification and recovery design. The deployment playbooks and deployment-specific inputs remain separate from this public documentation contribution.
+The [Ansible documentation](../ansible/README.md#proxmox-firewall-automation) describes the staging, activation, verification and recovery procedure and links to the reusable playbooks and illustrative inputs. The actual deployment inventory and its variables remain separate.
 
 ## Scope and follow-up
 

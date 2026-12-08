@@ -1,0 +1,95 @@
+---
+- name: Verify deployed Proxmox firewall configuration
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Verify existing cluster
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox'] }}"
+
+    - name: Read datacenter firewall options
+      ansible.builtin.command:
+        cmd: pvesh get /cluster/firewall/options --output-format json
+      register: cluster_options
+      changed_when: false
+
+    - name: Read node firewall options
+      ansible.builtin.command:
+        cmd: >-
+          pvesh get /nodes/{{ inventory_hostname }}/firewall/options
+          --output-format json
+      register: node_options
+      changed_when: false
+
+    - name: Verify firewall options
+      ansible.builtin.assert:
+        that:
+          - (cluster_options.stdout | from_json).enable | int == 1
+          - (cluster_options.stdout | from_json).policy_in == firewall_policy_in
+          - (cluster_options.stdout | from_json).policy_out == firewall_policy_out
+          - (node_options.stdout | from_json).enable | int == 1
+          - (node_options.stdout | from_json).nftables | int == 1
+
+    - name: Verify firewall service is active
+      ansible.builtin.command:
+        cmd: systemctl is-active proxmox-firewall
+      changed_when: false
+
+    - name: Read effective datacenter inbound rules
+      ansible.builtin.command:
+        cmd: nft list chain inet proxmox-firewall cluster-in
+      register: cluster_in_rules
+      changed_when: false
+
+    - name: Verify management access rules
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('tcp dport ' ~ item ~ ' ip saddr ' ~
+            (firewall_management_source | regex_replace('/32$', '')) ~
+            ' accept') in cluster_in_rules.stdout
+      loop: "{{ firewall_management_ports }}"
+
+    - name: Verify default-deny inbound policy
+      ansible.builtin.assert:
+        that:
+          - "'drop' in (cluster_in_rules.stdout_lines | map('trim') | list)"
+
+    - name: Read effective node inbound rules
+      ansible.builtin.command:
+        cmd: nft list chain inet proxmox-firewall host-in
+      register: host_in_rules
+      changed_when: false
+
+    - name: Verify emergency Tailscale management rules
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('iifname "' ~ firewall_tailscale_interface ~
+            '" tcp dport ' ~ item ~ ' ip saddr ' ~
+            (firewall_tailscale_source | regex_replace('/32$', '')) ~
+            ' accept') in host_in_rules.stdout
+      loop: "{{ firewall_management_ports }}"
+      when: firewall_tailscale_source is defined
+
+    - name: Verify Tailscale transport rule
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('udp dport ' ~ firewall_tailscale_transport_port ~
+            ' accept') in host_in_rules.stdout
+      when: firewall_tailscale_source is defined
+
+    - name: Report firewall validation
+      ansible.builtin.debug:
+        msg:
+          node: "{{ inventory_hostname }}"
+          backend: nftables
+          firewall: enabled
+          inbound_policy: "{{ firewall_policy_in }}"
+          outbound_policy: "{{ firewall_policy_out }}"
+
