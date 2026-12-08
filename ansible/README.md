@@ -2,7 +2,7 @@
 
 Ansible provides a way to operate the homelab from a single control environment. It connects to the Proxmox hosts over SSH and executes tasks using Python on the managed hosts. Ansible itself does not need to be installed on the hypervisors.
 
-The initial implementation focused on validating the manually configured infrastructure and automating Proxmox cluster formation. The next use of Ansible is staging and verifying the native Proxmox host firewall. Network interfaces, storage and existing workloads are outside the scope of changes made during controller setup.
+The initial implementation focused on validating the manually configured infrastructure and automating Proxmox cluster formation. Ansible also stages and verifies the native Proxmox host firewall and registers the shared NFS library. Network interfaces, storage and existing workloads are outside the scope of changes made during controller setup.
 
 ## Control environment
 
@@ -48,7 +48,7 @@ chmod 600 inventories/local/hosts.yml
 git check-ignore -v inventories/local/hosts.yml
 ```
 
-Edit the local inventory to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. The recursive copy also includes the example firewall group and host variables; review and replace their illustrative values before any firewall operation. If the seed hostname differs from the example, rename its host variable file to match the inventory. Existing files are not overwritten by the copy, so review them for stale settings. Never run remote tasks against the example inventory. Keep deployment values and credentials outside the tracked files.
+Edit the local inventory to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. The recursive copy also includes the example firewall and NFS group variables and the seed's host variables. Review and replace their illustrative values before any firewall or storage operation. If the seed hostname differs from the example, rename its host variable file to match the inventory. Existing files are not overwritten by the copy, so review them for stale settings. Never run remote tasks against the example inventory. Keep deployment values and credentials outside the tracked files.
 
 ## SSH authentication
 
@@ -326,6 +326,89 @@ Inspect the node-specific rules as applicable. Follow the configuration checks w
 Keep independent console access during activation. If a host becomes inaccessible, use a reachable quorate node or its local console to disable that host's firewall enforcement through the Proxmox API and inspect the effective rules. Avoid disabling the cluster-wide firewall to resolve an isolated node problem. Do not flush the entire nftables ruleset, since other services may manage independent rules.
 
 The staging playbook completed successfully and the manual sequential rollout was validated. The read-only verification completed across all three hosts with no changes or failures. The activation playbook also completed its no-change path before the pre-activation guard was added. The added guard's live tests and the automated mutating activation path are not established by the recorded results. See the [security validation record](../docs/proxmox-security-validation.md).
+
+## Shared NFS library registration
+
+The [configure_nfs_storage.yml playbook](playbooks/configure_nfs_storage.yml) registers a shared NFS library using the Proxmox storage manager. A cluster-wide storage definition is distributed through pmxcfs, so the command runs only once on the seed. Proxmox manages the mounts on each node rather than requiring separate fstab entries.
+
+The [example group variables](inventories/example/group_vars/proxmox.yml) contain the following illustrative values. Replace them in the ignored local inventory before deployment.
+
+| Variable | Example |
+| --- | --- |
+| `nfs_storage_id` | `example-library` |
+| `nfs_storage_server` | `10.200.70.10` |
+| `nfs_storage_export` | `/example-library` |
+| `nfs_storage_options` | `vers=4.1` |
+| `nfs_storage_content` | List containing `iso` and `vztmpl` |
+
+The library holds installation media and templates. VM disks and LXC root filesystems remain on local SSDs, and PBS handles workload backups. The default hard mount is retained.
+
+### Registration procedure
+
+The library is already registered in the homelab. The following procedure is for a separately authorized new deployment, not routine verification or repair.
+
+The first play requires the full three-node inventory, rejects check mode and host limits, and uses the existing cluster verifier to check membership and quorum. It validates the intended content types, NFSv4.1 option and Management route through vmbr0, then tests TCP 2049 from each host. The second play runs on the seed, requires an unused storage ID, registers the storage with `pvesm add nfs` and reads back the resulting definition.
+
+These checks assume the documented three-node topology and Management interface. They do not establish every export permission or prevent another operator from changing the cluster between checks and registration.
+
+From `ansible/`, inspect the example inventory and perform static checks without contacting the hosts:
+
+```bash
+uv run --locked ansible-inventory -i inventories/example/hosts.yml --graph
+
+uv run --locked ansible-playbook \
+  -i inventories/example/hosts.yml \
+  playbooks/configure_nfs_storage.yml --syntax-check
+
+uv run --locked ansible-playbook \
+  -i inventories/example/hosts.yml \
+  playbooks/configure_nfs_storage.yml --list-hosts
+
+uv run --locked ansible-playbook \
+  -i inventories/example/hosts.yml \
+  playbooks/configure_nfs_storage.yml --list-tasks
+```
+
+Check existing storage, the intended NAS export and host permissions, network connectivity and recovery access. After replacing the illustrative values with reviewed deployment values and explicitly authorizing the change, execute the entire playbook against the local inventory:
+
+```bash
+uv run --locked ansible-playbook \
+  -i inventories/local/hosts.yml \
+  playbooks/configure_nfs_storage.yml
+```
+
+Do not run remote tasks against the example inventory or bypass the prerequisite tasks using limits, task selection or variable overrides. Registration is a one-time operation. The expected result is one registration change on the seed and no changes on the other hosts. If a task fails, inspect the actual storage definition and mount state before retrying; registration may have succeeded before a later error occurred. An existing storage ID is rejected rather than overwritten.
+
+### Read-only verification
+
+Use the following commands with the actual storage ID. The name below matches the illustrative inventory.
+
+```bash
+pvesh get /storage/example-library --output-format json-pretty
+```
+
+From the controller, query all three nodes using an authorized local inventory:
+
+```bash
+uv run --locked ansible proxmox \
+  -i inventories/local/hosts.yml \
+  -m ansible.builtin.command \
+  -a "pvesm status --storage example-library"
+
+uv run --locked ansible proxmox \
+  -i inventories/local/hosts.yml \
+  -m ansible.builtin.command \
+  -a "findmnt --mountpoint /mnt/pve/example-library"
+
+uv run --locked ansible proxmox \
+  -i inventories/local/hosts.yml \
+  -m ansible.builtin.command \
+  -a "ls -ld /mnt/pve/example-library/template/iso /mnt/pve/example-library/template/cache"
+```
+
+Confirm active storage, the intended export and client addresses, and NFSv4.1 read/write hard mounts. The ISO directory is `template/iso`; container templates belong in `template/cache`. Ad hoc command tasks may report CHANGED even when the commands only read state.
+
+The homelab validation used a unique temporary directory on the expected mount, separate writes from each node, reads of every file from every node and an ownership check to verify the existing root squash mapping. Only the test files and directory were removed, and their absence was confirmed across the cluster. See the [storage validation record](../docs/proxmox-storage-validation.md) for the evidence and limitations. Do not remove the working storage definition to repeat registration tests.
 
 ## Implementation status
 

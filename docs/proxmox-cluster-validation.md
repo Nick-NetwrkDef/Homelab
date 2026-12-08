@@ -49,4 +49,4 @@ The tests verified graceful node unavailability, quorum enforcement and normal m
 
 The [Ansible formation procedure](../ansible/README.md#cluster-formation) is retained for reference. It is not a routine health check or recovery procedure for the formed cluster. Future disruptive tests need separate authorization and a review of current workloads, backup activity, HA configuration and recovery access.
 
-Phase 3 is underway. The [security validation record](proxmox-security-validation.md) covers identity management, API access and host firewall enforcement. Permanent NFS registration, backup management, shared guest storage, HA, infrastructure provisioning and Kubernetes remain separate work.
+Phase 3 is underway. The [security validation record](proxmox-security-validation.md) covers identity management, API access and host firewall enforcement. The shared NFS library was subsequently registered and validated during Phase 3F; see the [storage validation record](proxmox-storage-validation.md). Backup management, shared guest disk storage, HA, infrastructure provisioning and Kubernetes remain separate work.

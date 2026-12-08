@@ -1,0 +1,109 @@
+---
+- name: Validate NFS storage prerequisites
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Verify execution scope
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - groups['proxmox'] | length == 3
+          - groups['proxmox_seed'] | length == 1
+          - ansible_play_hosts_all | length == 3
+          - groups['proxmox_seed'][0] in groups['proxmox']
+
+    - name: Verify existing cluster
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox'] }}"
+
+    - name: Verify intended NFS storage configuration
+      ansible.builtin.assert:
+        that:
+          - nfs_storage_id | length > 0
+          - nfs_storage_server | length > 0
+          - nfs_storage_export.startswith('/')
+          - nfs_storage_options == 'vers=4.1'
+          - (nfs_storage_content | sort) == ['iso', 'vztmpl']
+
+    - name: Read route to NFS server
+      ansible.builtin.command:
+        argv:
+          - ip
+          - -j
+          - -4
+          - route
+          - get
+          - "{{ nfs_storage_server }}"
+      register: nfs_route
+      changed_when: false
+
+    - name: Verify NFS traffic uses Management
+      ansible.builtin.assert:
+        that:
+          - (nfs_route.stdout | from_json)[0].dev == 'vmbr0'
+          - (nfs_route.stdout | from_json)[0].prefsrc == ansible_host
+
+    - name: Verify NFS service connectivity
+      ansible.builtin.wait_for:
+        host: "{{ nfs_storage_server }}"
+        port: 2049
+        timeout: 5
+        state: started
+
+
+- name: Register shared NFS storage
+  hosts: proxmox_seed
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Read existing storage definitions
+      ansible.builtin.command:
+        cmd: pvesh get /storage --output-format json
+      register: existing_storage
+      changed_when: false
+
+    - name: Require unused storage ID
+      ansible.builtin.assert:
+        that:
+          - >-
+            nfs_storage_id not in
+            (existing_storage.stdout | from_json
+            | map(attribute='storage') | list)
+        fail_msg: "The intended storage ID already exists."
+
+    - name: Register NFS library
+      ansible.builtin.command:
+        argv:
+          - pvesm
+          - add
+          - nfs
+          - "{{ nfs_storage_id }}"
+          - --server
+          - "{{ nfs_storage_server }}"
+          - --export
+          - "{{ nfs_storage_export }}"
+          - --options
+          - "{{ nfs_storage_options }}"
+          - --content
+          - "{{ nfs_storage_content | join(',') }}"
+
+    - name: Report registered storage configuration
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - get
+          - "/storage/{{ nfs_storage_id }}"
+          - --output-format
+          - json-pretty
+      register: registered_storage
+      changed_when: false
+
+    - name: Display registered storage
+      ansible.builtin.debug:
+        msg: "{{ registered_storage.stdout | from_json }}"

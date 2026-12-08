@@ -15,7 +15,7 @@ chmod 600 ansible/inventories/local/hosts.yml
 git check-ignore -v ansible/inventories/local/hosts.yml
 ```
 
-Replace the illustrative host and firewall variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
+Replace the illustrative host, firewall and NFS variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
 
 Run Ansible commands from the `ansible/` directory. The project does not select a default inventory, so commands must specify the intended inventory explicitly.
 
@@ -43,6 +43,12 @@ Shared Ansible firewall policy variables belong in the ignored local inventory's
 The [firewall automation design](../ansible/README.md#proxmox-firewall-automation) separates policy staging, controlled single-node activation and read-only verification. Activation requires explicit authorization, independent recovery access and a review of the current cluster and guest state. The cluster-wide switch is a separate operator decision.
 
 For future API provisioning, keep the token secret in a protected credential store. Use the public cluster CA to verify HTTPS on the controller and retain hostname or IP identity verification. Never transfer the CA private key. A read-only token can be used to validate authentication before expanding the permissions needed by infrastructure provisioning. Keep provider state, saved plans and credentials separate from version-controlled configuration.
+
+## Shared NFS storage
+
+The [example Proxmox group variables](../ansible/inventories/example/group_vars/proxmox.yml) define the storage ID, server address, export path, protocol option and permitted content types. Use the intended deployment values in the ignored local inventory and keep actual NAS export settings and network addresses outside the public repository. The initial policy restricts the library to ISO images and LXC templates.
+
+The [registration procedure](../ansible/README.md#shared-nfs-library-registration) validates the full cluster before running one registration command on the seed. It rejects an existing storage ID rather than reconciling it. Changes to registered storage require separate authorization and a review of the storage and guest dependencies.
 
 ## Other infrastructure configuration
 
