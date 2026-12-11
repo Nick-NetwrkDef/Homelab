@@ -145,7 +145,7 @@ Proxmox Backup Server belongs to Storage VLAN 70. Proxmox connects to it across 
 
 The QNAP NAS also belongs to Storage VLAN 70. Its NFS export is restricted to the Proxmox hosts through UniFi, QuFirewall and NFS host permissions. Permanent Proxmox storage registration is complete. TCP 2049 connectivity was verified again from every host after the host firewall rollout. Cross-node write and read tests then confirmed access through the Proxmox-managed NFS mounts. The [storage architecture](../storage/README.md) explains how the NAS handles file storage, snapshots and its own off-site backups.
 
-This separation limits who can reach storage and backup interfaces. It does **not** make backups independent of the hardware they run on. If a backup VM and its underlying datastore share the same failed physical host, a VLAN will not recover them. Storage design still needs independent backup copies, suitable retention and periodic restore testing.
+This separation limits who can reach storage and backup interfaces. It does not provide hardware redundancy. The PBS VM and local cache reside on the desktop, while completed workload backups reside in object storage. Recovering after a desktop failure requires rebuilding PBS and reconnecting to that datastore. An encrypted configuration export is stored independently of the desktop; see the [backup and recovery procedure](../../docs/proxmox-backup-recovery.md).
 
 ## Kubernetes adds another networking layer
 

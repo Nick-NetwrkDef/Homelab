@@ -104,7 +104,8 @@ QTS creates scheduled daily snapshots of the main data volume when data changes.
 
 ```mermaid
 flowchart LR
-    qts["QTS configuration"] --> exports["Encrypted configuration exports<br/>NAS data volume"]
+    qts["QTS configuration"] --> exports["Configuration backup share<br/>NAS data volume"]
+    archive["Encrypted PBS configuration archive<br/>and checksum"] --> exports
     exports --> hbs["Hybrid Backup Sync 3"]
     hbs -->|"Encrypted backup over HTTPS"| nasbucket["Dedicated Wasabi bucket<br/>Versioning and Object Lock"]
     nasbucket -->|"Test restore"| restored["Alternate local folder"]
@@ -112,11 +113,11 @@ flowchart LR
     pbs --> pbsbucket["Separate Wasabi storage"]
 ```
 
-HBS 3 runs a scheduled encrypted backup to Wasabi. The initial job protects the NAS configuration backup files; the Proxmox library is excluded because its installation media and templates are generally replaceable. Other NAS data will be added based on its recovery requirements. The Wasabi destination is separate from the PBS datastore and is intended to use Object Lock to protect retained object versions from premature deletion. Bucket support for Object Lock does not establish that every uploaded object has a retention policy, so object-level retention and lifecycle settings need their own verification.
+HBS 3 runs a scheduled encrypted backup to Wasabi. The job selects the configuration backup share. Phase 3G added an encrypted PBS configuration archive and checksum to a subdirectory of that share, with another copy on the administrative workstation. Decryption and transfer integrity were confirmed. The HBS source selection covers the parent share; its exclusion filters and off-site recovery of the new files still need verification. The Proxmox library is excluded because its installation media and templates are generally replaceable. Other NAS data will be added based on its recovery requirements. The Wasabi destination is separate from the PBS datastore and is intended to use Object Lock to protect retained object versions from premature deletion. Bucket support for Object Lock does not establish that every uploaded object has a retention policy, so object-level retention and lifecycle settings need their own verification.
 
 A restore from Wasabi into an alternate local location was successful. This verifies recovery of the files in the initial HBS job. It does not establish recovery of the entire NAS after hardware loss, and it does not test restoring the QTS settings onto a replacement appliance. Recovery credentials and exported configuration files belong outside version control.
 
-PBS remains independent of NAS file storage. Proxmox continues to send VM and container backups to PBS, and HBS does not copy the active PBS datastore. This avoids making either backup service dependent on the other.
+PBS workload backups remain independent of NAS file storage. Proxmox sends VM and container backups to the S3-backed datastore. HBS does not copy the active PBS datastore or its cache; the encrypted configuration archive is a separate recovery aid. See the [configuration backup procedure](../../docs/proxmox-backup-recovery.md#independent-configuration-backup).
 
 ## Monitoring and maintenance
 

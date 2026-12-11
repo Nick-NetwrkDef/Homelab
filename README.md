@@ -45,7 +45,7 @@ The physical network, three-node Proxmox cluster, NAS and workload backups are i
 | --- | --- | --- |
 | 1. Infrastructure preparation | Complete | Manually configure UniFi, install and standardize Proxmox, establish network segmentation, configure the NAS, and verify workload backups, NFS access and NAS backup recovery. This provides a known baseline before introducing clustering. |
 | 2. Proxmox cluster creation and validation | Complete | Establish an Ansible control environment and inventory, validate the existing hosts, create the Corosync cluster over the dedicated transport VLAN and join the nodes individually. Verify membership, quorum and existing workloads. |
-| 3. Cluster security and management | In progress (3A-3F deployed) | Establish centralized identities, MFA, RBAC, scoped API authentication and host firewall policies. Register shared library storage and improve backup management before expanding the environment. |
+| 3. Cluster security and management | In progress (3A-3G implemented; recovery tests deferred) | Establish centralized identities, MFA, RBAC, scoped API authentication and host firewall policies. Register shared library storage and improve backup management before expanding the environment. |
 | 4. Infrastructure provisioning | Planned | Use OpenTofu to provision VMs and containers through the Proxmox API, cloud-init to initialize supported guests, and Ansible to configure operating systems and services. Keep credentials and infrastructure state separate from the repository. |
 | 5. Kubernetes deployment | Planned | Provision K3s node VMs and automate their configuration with Ansible. Work toward a three-node control plane using embedded etcd, with Cilium introduced as the cluster's CNI. |
 | 6. Kubernetes networking and security | Planned | Configure Cilium network policies and Hubble observability to control and understand workload communication. Evaluate Tetragon for runtime security and establish the monitoring needed to operate the cluster. |
@@ -69,7 +69,9 @@ The first part of Phase 3 established the security baseline, centralized adminis
 
 Phase 3F registered the NAS library as shared NFSv4.1 storage through the [Ansible registration playbook](ansible/playbooks/configure_nfs_storage.yml). Its content types are limited to ISO images and LXC templates. All three nodes reported active storage, and cross-node file access, root-squashed ownership and test-file cleanup were verified. The [storage validation record](docs/proxmox-storage-validation.md) explains the results and remaining checks.
 
-The next steps are backup and recovery improvements and final security validation. Shared guest disks, automated Proxmox HA, further infrastructure recovery testing and desktop GPU passthrough remain outside the completed scope.
+Phase 3G secured PBS administration with MFA, moved backup retention to PBS, reduced the backup token to DatastoreBackup, and configured twice-weekly backups and scheduled maintenance. SMTP target delivery was tested from all three hypervisors and PBS. An encrypted PBS configuration export was validated and copied to the administrative workstation and NAS. The existing NAS backup job selects the configuration share, although recovery of the new archive from object storage has not been tested. See the [backup and recovery procedure](docs/proxmox-backup-recovery.md) and [backup validation record](docs/proxmox-backup-validation.md).
+
+Final security and management validation is next. Full VM restoration, replacement PBS recovery, an independent local workload backup, shared guest disks, automated Proxmox HA and desktop GPU passthrough remain outside the completed scope.
 
 ## Documentation
 
@@ -82,6 +84,8 @@ The next steps are backup and recovery improvements and final security validatio
 | [Cluster validation](docs/proxmox-cluster-validation.md) | Formation, membership, quorum and controlled node recovery results. |
 | [Security validation](docs/proxmox-security-validation.md) | Identity, API authentication, firewall rollout and validation results. |
 | [Storage validation](docs/proxmox-storage-validation.md) | NFS registration, mount checks, cross-node access and cleanup. |
+| [Backup and recovery procedure](docs/proxmox-backup-recovery.md) | Backup policy, maintenance, notifications, encrypted configuration exports and disaster recovery. |
+| [Backup validation](docs/proxmox-backup-validation.md) | Backup management results and outstanding recovery tests. |
 | [Configuration conventions](docs/configuration.md) | Example inventories, private deployment configuration and credential handling. |
 
 Implementation code and architecture documentation will be added as each stage is tested. Public contributions contain reusable automation and illustrative configuration; live deployment values remain separate.

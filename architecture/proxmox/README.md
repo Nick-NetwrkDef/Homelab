@@ -173,18 +173,32 @@ flowchart LR
     source["Application VMs and LXCs<br/>server"] -->|"Backup, TCP 8007"| pbs["PBS VM<br/>Storage VLAN 70"]
     pbs <-->|"Local cache"| cache["64 GiB cache disk"]
     pbs <-->|"S3 API"| wasabi["Wasabi object storage"]
-    pbs -->|"Test restore"| target["pve-01<br/>Isolated temporary LXC"]
+    pbs -->|"Test restore"| target["Another hypervisor<br/>Isolated temporary LXC"]
+    pbs -->|"Manual encrypted configuration export"| recovery["Administrative workstation"]
+    recovery -->|"Archive and checksum"| nas["NAS configuration share"]
+    nas -->|"HBS 3 configured coverage"| configbucket["Separate object storage destination"]
 ```
 
 PBS handles backup snapshots, deduplication and integrity verification. The cache disk is not the capacity of the Wasabi bucket. The backup system also gives us a recovery path that does not require the original application guest to remain available.
 
-Application VMs and LXCs use scheduled snapshot-mode backups. Backup infrastructure requires a separate recovery strategy so recovering PBS does not depend on the PBS installation being recovered.
+Application VMs and LXCs use scheduled snapshot-mode backups with Zstandard compression. The present workloads are backed up twice a week. Retention is managed in PBS rather than by the PVE backup job or storage defaults, which are set to keep-all=1. The policy retains two recent snapshots, two weekly snapshots and one monthly snapshot per backup group. Protected snapshots are retained separately.
+
+| Operation | Frequency and purpose |
+| --- | --- |
+| Guest backups | Twice weekly; create recovery points for selected guests. |
+| PBS pruning | Weekly; apply the datastore retention policy. |
+| Garbage collection | Weekly, after pruning; reclaim eligible unreferenced chunks. |
+| Verification | Weekly; check new or outdated verification results, with a 30-day reverification interval. |
+
+PBS administration uses a separate named administrator and the built-in recovery identity. Both have TOTP enrolled and operator-confirmed recovery keys. The backup API token retains its identity and has been reduced from DatastoreAdmin to DatastoreBackup at the datastore. All three PVE nodes retained datastore access after the change. Specific evidence of backup creation under the narrower token remains outstanding.
+
+PVE and PBS use native authenticated SMTP notification targets. Warning, error and unknown severities are selected. Test messages were received from all three hypervisors and PBS. These tests establish target delivery, not the routing of actual failed jobs or detection of complete host outages.
 
 All three current application workloads were backed up and verified before clustering. A backup of Hermes was restored onto `pve-01` as a temporary container. Its network interface and TUN device were removed before it was started to prevent duplicate addresses, remote-access identities or automated agent activity. The restored operating system booted, and the user account, application files and service definition were present. The temporary container was removed after the test.
 
 The restore test established that a guest can be recovered onto another physical host through the existing PBS installation. It did not test the application's live integrations or the recovery of PBS itself after losing the original desktop.
 
-Recovery planning includes independent copies of infrastructure configuration, encryption, retention appropriate to recovery objectives and regular restore testing. The guest restore test validates one part of that design; it does not establish that every infrastructure failure scenario has been tested.
+The backup VM is excluded from the workload backup job. To avoid depending on that VM for its own recovery, I created an encrypted configuration export with a checksum and transferred copies to the administrative workstation and NAS. The existing HBS job selects the parent configuration share. Off-site recovery of the new archive has not yet been demonstrated. The [backup and recovery procedure](../../docs/proxmox-backup-recovery.md) describes the export and replacement PBS procedure; the [backup validation record](../../docs/proxmox-backup-validation.md) distinguishes the tests that passed from the remaining checks. Full VM restoration and replacement PBS recovery have been deferred. The local S3 cache is not an independent workload backup.
 
 ## Proxmox cluster design
 
@@ -228,7 +242,7 @@ K3s is planned to run in VMs provisioned on Proxmox, with its node interfaces on
 
 Corosync coordinates the hypervisor cluster. A future highly available K3s control plane will have its own distributed datastore and quorum through embedded etcd. Cilium is planned for pod networking and network policy, and Hubble for observing workload traffic. These components operate at different layers and do not replace Corosync.
 
-The three-node virtualization cluster is operational, with centralized management, host firewall enforcement and a shared NFS library. Backup and recovery management remain part of Phase 3. Kubernetes, automated provisioning and HA remain separate work.
+The three-node virtualization cluster is operational, with centralized management, host firewall enforcement and a shared NFS library. Phase 3G implemented backup management and independent configuration exports. Final security validation remains, and full recovery testing has been deferred. Kubernetes, automated provisioning and HA remain separate work.
 
 ## References
 
