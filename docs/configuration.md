@@ -59,8 +59,11 @@ The [registration procedure](../ansible/README.md#shared-nfs-library-registratio
 | Kubernetes | Reusable manifests, network policies and example configuration | Kubeconfigs, private deployment overlays and secret values |
 | Applications | Deployment code and example environment files | Actual environment files, tokens and service credentials |
 | NAS | Architecture documentation | Actual network and export settings, QTS and firewall configuration exports, backup credentials and encryption recovery information |
+| PBS | Reusable recovery procedures and backup policy design | Actual datastore, endpoint and job settings, configuration archives (including encrypted archives), authentication files, credentials and encryption keys |
 
 OpenTofu and Kubernetes configuration examples will be introduced when their implementation defines the required variables and resources. Kubernetes Secret manifests containing real values must not be committed, including values encoded with base64.
+
+The [PBS configuration backup procedure](proxmox-backup-recovery.md#independent-configuration-backup) creates a manually encrypted export after significant changes. Store the archive and checksum outside version control, with independent copies and a passphrase held separately in the credential store. Do not publish encrypted configuration exports, decrypted files, actual backup inventories or raw operational output.
 
 ## Credential handling
 
