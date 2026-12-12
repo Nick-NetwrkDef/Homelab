@@ -56,7 +56,7 @@ The PBS configuration export initially failed because GPG could not prompt for a
 
 The configuration export is not a full PBS image or a copy of the S3 cache. Client-side workload encryption keys reside separately. The replacement PBS recovery procedure is documented but has not been exercised. Explicit confirmation of independent recovery credentials and backup encryption status remains open.
 
-## Follow-up and acceptance
+## Phase 3G follow-up and acceptance
 
 | Item | Status |
 | --- | --- |
@@ -76,3 +76,24 @@ The configuration export is not a full PBS image or a copy of the S3 cache. Clie
 | Full VM restore, replacement PBS recovery, independent local workload backup | Deferred |
 
 Phase 3G implemented the backup management configuration and independent exports. The remaining validation belongs in the next security review or separately authorized recovery tests. Do not destroy existing backups, broaden privileges or attach another PBS instance to the live datastore merely to repeat a test.
+
+## Phase 3H, H5: Backup and storage validation
+
+H5 reviewed the storage and backup configuration introduced in the preceding stages of Phase 3. The Phase 3G sections above record the results available at that time. The following checks update that record without publishing live deployment values or raw task output.
+
+| Area | Validation result |
+| --- | --- |
+| Shared storage | The Proxmox storage definitions reported active across all three hosts. The shared NFSv4.1 library remained mounted and writable. |
+| PBS availability | The datastore registration and dedicated local cache filesystem were checked. The cache was mounted read/write at the intended path. |
+| Backup permissions | A controlled container backup succeeded under the restricted DatastoreBackup token. The resulting snapshot was present in PBS. |
+| Backup policy | The PVE API confirmed the intended guest selection, twice-weekly schedule, snapshot mode, compression, destination, notification mode and keep-all retention on both the job and storage. |
+| Maintenance | The first recorded scheduled verification under the revised policy completed successfully. Execution of the revised prune and garbage collection jobs remains a separate check. |
+| Notifications | The PVE API confirmed the warning, error and unknown severity matcher, SMTP destination and disabled default matcher. The operator confirmed PVE and PBS notification delivery. No deliberate failure-event test was performed. |
+| Backup inventory | Retired container backup groups were removed after the owner determined that their recovery points were no longer needed. The datastore inventory showed only the current workload groups. Eligible unreferenced data is left to scheduled garbage collection. |
+| Verification and restoration | The operator confirmed verification of the remaining snapshots and an additional controlled guest restore. The details of the new restore were not independently recorded. The earlier isolated container restore remains separate evidence of cross-host recovery. |
+| Independent configuration backup | The operator confirmed successful execution of the NAS HBS job after the encrypted PBS configuration archive and checksum were added to the configuration share. Retrieval, checksum validation and decryption of the specific off-site copy remain untested. |
+| Remote administration | PBS was added to the overlay network for administration. Normal backup traffic continues over the storage network. A stale subnet route approval was removed. The intended backup-server access policy includes isolation tests; effective device identity and host access checks remain follow-up items. |
+
+H5 operational validation is complete within the current lab scope, based on the observed results and operator confirmations. The owner deferred a live replacement-PBS recovery test. Full VM restoration and a second independent local workload backup also remain deferred. Independent recovery credential availability, snapshot encryption status, revised prune and GC execution, off-site archive recovery and final remote access validation remain follow-up checks.
+
+Successful workload recovery through the existing PBS installation does not establish recovery after loss of PBS itself. The [backup and recovery procedure](proxmox-backup-recovery.md) describes the replacement procedure and the precautions for a separately authorized recovery exercise.

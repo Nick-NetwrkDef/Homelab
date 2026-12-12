@@ -2,7 +2,7 @@
 
 PBS runs in a VM on the desktop and stores completed workload backups in Wasabi through an S3-backed datastore. A separate local cache disk reduces object storage requests. The QNAP NFS library contains installation media and templates rather than workload backups. An independently encrypted configuration export, copied to the workstation and the NAS configuration share, provides a starting point for rebuilding PBS.
 
-This procedure records the design implemented during Phase 3G. Actual endpoint addresses, account names, storage identifiers, job identifiers and precise schedules remain in the operator's private configuration. The [backup validation record](proxmox-backup-validation.md) distinguishes completed checks from deferred recovery exercises. Any live changes or restore operations require separate authorization.
+This procedure records the design implemented during Phase 3G and the operational results of the Phase 3H H5 review. Actual endpoint addresses, account names, storage identifiers, job identifiers and precise schedules remain in the operator's private configuration. The [backup validation record](proxmox-backup-validation.md) distinguishes completed checks from deferred recovery exercises. Any live changes or restore operations require separate authorization.
 
 ## Backup policy
 
@@ -30,7 +30,7 @@ The present development workloads do not need daily full-guest recovery points. 
 
 PBS compresses and deduplicates backup data. Snapshot logical sizes do not represent actual S3 usage, and repeated backups do not necessarily consume the full logical disk capacity each time. Review actual storage consumption, request activity and minimum storage-duration charges separately.
 
-Retention is evaluated per backup group rather than by removing all backups older than a fixed date. Protected snapshots are retained separately. Pruning removes recovery points, while garbage collection later reclaims eligible unreferenced chunks. Preview retention changes before applying them, particularly for historical backup groups. Snapshot protection and restricted backup-token privileges do not establish immutable storage.
+Retention is evaluated per backup group rather than by removing all backups older than a fixed date. Protected snapshots are retained separately. Pruning removes recovery points, while garbage collection later reclaims eligible unreferenced chunks. Preview retention changes before applying them. During H5, the retired container backup groups were removed after confirming that their recovery points were no longer needed. Leave eligible unreferenced chunks to scheduled garbage collection rather than deleting objects or cache files directly. Snapshot protection and restricted backup-token privileges do not establish immutable storage.
 
 ## Administrative access and notifications
 
@@ -40,7 +40,9 @@ The PVE backup token uses DatastoreBackup at the intended datastore with propaga
 
 PVE and PBS use separate native SMTP configurations. Gmail supports authenticated SMTP through `smtp.gmail.com` on port 587 with STARTTLS; use an appropriate app password rather than the primary account password. Separate app passwords for the PVE cluster and PBS allow independent revocation. Keep the actual sender, recipients and credentials outside the repository.
 
-A notification matcher selects warning, error and unknown severities, directs them to the SMTP target and excludes routine success notifications. Verify target assignment and disable any redundant default matcher only after confirming delivery. PVE shares notification configuration across its cluster, while PBS requires its own configuration. Test delivery from each hypervisor and PBS. Successful target testing does not prove actual failure-event routing or detect a host that cannot send notifications.
+A notification matcher selects warning, error and unknown severities, directs them to the SMTP target and excludes routine success notifications. During H5, the PVE matcher and destination were confirmed through the API, and the operator confirmed notification delivery from PVE and PBS. Verify target assignments after changes and disable redundant default matchers only after confirming delivery. PVE shares notification configuration across its cluster, while PBS requires its own configuration. Test delivery from each hypervisor and PBS. Successful target testing does not prove actual failure-event routing or detect a host that cannot send notifications.
+
+PBS is also connected to Tailscale for remote administration. Normal workload backup traffic remains on the storage network. The intended overlay policy uses a separate backup-server identity and denies workload-initiated connections to PBS. Verify the actual device identity, access policy and destination firewall before relying on that isolation. Overlay access does not replace PBS authentication or provide independent access if the underlying hypervisor is unavailable.
 
 ## Read-only operational checks
 
@@ -141,7 +143,7 @@ sha256sum -c pbs-config-REPLACE_ME.tar.gz.gpg.sha256
 
 Upload both files to a dedicated subdirectory of the NAS configuration backup share. The existing HBS job selects the parent share and sends encrypted configuration backups to a separate object storage destination. Confirm source coverage and exclusion filters. After a successful backup, restore the new files into a separate temporary directory using HBS and repeat checksum and decryption checks without overwriting the source.
 
-Keep several validated versions outside Git. Automated exports and archive retention have not been configured. The workstation and NAS copies were established; recovery of the new archive from HBS's off-site backup remains untested.
+Keep several validated versions outside Git. Automated exports and archive retention have not been configured. The workstation and NAS copies were established. The operator confirmed successful execution of the HBS job during H5 after the archive was added. Recovery of the specific off-site archive and checksum, including independent decryption, remains untested.
 
 ## Recovery credentials
 
@@ -161,7 +163,7 @@ Inspect snapshot encryption status and confirm that the original keys and passwo
 
 ## Replacement PBS recovery
 
-This is a planned runbook rather than a tested cutover. Consult the [PBS storage documentation](https://pbs.proxmox.com/docs/storage.html) for the installed version's supported S3 datastore reuse procedure.
+This is a planned runbook rather than a tested cutover. A live replacement-PBS exercise was deferred during H5. Consult the [PBS storage documentation](https://pbs.proxmox.com/docs/storage.html) for the installed version's supported S3 datastore reuse procedure.
 
 1. Confirm that the original PBS instance is permanently offline or isolated from the existing datastore, including scheduled jobs. Only one PBS instance may operate on the same S3 datastore at a time.
 2. Retrieve the encrypted configuration archive, checksum and independent credential inventory. Validate the archive and inspect it in a protected scratch location.
@@ -176,9 +178,9 @@ Do not connect a second PBS instance to the live S3 datastore for a test. Exerci
 
 ## Workload restoration
 
-An isolated container restore to another physical host succeeded during infrastructure preparation. A complete VM restore was deferred. Before testing one, inspect the backup manifest, virtual disk sizes, memory requirements and any hardware dependencies. Compare them with the intended destination's available storage and thin-pool data and metadata headroom.
+An isolated container restore to another physical host succeeded during infrastructure preparation. During H5, the operator confirmed verification of the remaining snapshots and an additional controlled guest restore. Details of the later restore were not independently recorded. A complete VM restore remains deferred. Before testing one, inspect the backup manifest, virtual disk sizes, memory requirements and any hardware dependencies. Compare them with the intended destination's available storage and thin-pool data and metadata headroom.
 
-The development VM's root logical volume was expanded online within its existing virtual disk during Phase 3G. The operation did not increase the provisioned virtual disk capacity. A backup taken before the expansion retains the earlier filesystem layout. A subsequent successful backup is needed to capture the new configuration.
+The development VM's root logical volume was expanded online within its existing virtual disk during Phase 3G. The operation did not increase the provisioned virtual disk capacity. A backup taken before the expansion retains the earlier filesystem layout. Later backups of the development VM were present in the H5 inventory, but the restored filesystem layout and backup contents have not been independently checked.
 
 For a test restore, select a snapshot, restore to a new unused guest ID on approved destination storage, generate unique MAC addresses and leave automatic start and live restore disabled. Disconnect the cloned VM's network interfaces before boot. A new MAC address alone does not prevent collisions involving hostnames, overlay network identities, SSH keys or application state. Use the console to check boot, authentication, files and services. Confirm the original guest is unaffected before removing only the test guest.
 
