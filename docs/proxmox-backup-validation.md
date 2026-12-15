@@ -83,7 +83,7 @@ H5 reviewed the storage and backup configuration introduced in the preceding sta
 
 | Area | Validation result |
 | --- | --- |
-| Shared storage | The Proxmox storage definitions reported active across all three hosts. The shared NFSv4.1 library remained mounted and writable. |
+| Shared storage | The Proxmox storage definitions reported active across all three hosts. The shared NFS library remained mounted and writable. |
 | PBS availability | The datastore registration and dedicated local cache filesystem were checked. The cache was mounted read/write at the intended path. |
 | Backup permissions | A controlled container backup succeeded under the restricted DatastoreBackup token. The resulting snapshot was present in PBS. |
 | Backup policy | The PVE API confirmed the intended guest selection, twice-weekly schedule, snapshot mode, compression, destination, notification mode and keep-all retention on both the job and storage. |

@@ -8,11 +8,11 @@ Before registration, all three hosts reported active local storage and access to
 
 The [NFS registration playbook](../ansible/playbooks/configure_nfs_storage.yml) checks the expected cluster and intended route, validates the storage content policy and requires NFS service connectivity. It registers the storage definition once through the seed. The operator confirmed that syntax, host targeting and task ordering checks passed. The registration recap and negative scope test were not included in the retained results.
 
-The resulting storage configuration reported a shared NFS backend, NFSv4.1 and the expected content types, ISO images and LXC templates. All three nodes reported the same active storage and matching capacity figures. This represents one shared filesystem rather than three independent copies of its capacity.
+The resulting storage configuration reported a shared NFS backend and the expected content types, ISO images and LXC templates. All three nodes reported the same active storage and matching capacity figures. This represents one shared filesystem rather than three independent copies of its capacity.
 
 ## Mount and file access
 
-Detailed mount output from two nodes confirmed NFSv4.1 over TCP, read/write hard mounts, AUTH_SYS authentication and the expected Management client addresses. A transient SSH timeout prevented collecting the third node's detailed mount output during that check. Access recovered, and subsequent file operations succeeded on all three nodes. The cause of the timeout was not established.
+Detailed mount output from two nodes confirmed NFS over TCP, read/write hard mounts, AUTH_SYS authentication and the expected Management client addresses. A transient SSH timeout prevented collecting the third node's detailed mount output during that check. Access recovered, and subsequent file operations succeeded on all three nodes. The cause of the timeout was not established.
 
 A unique temporary directory was created on the shared library. Before writing, each node verified the expected NFS mount source and the presence of the directory. Each node wrote its hostname to a separate file, then read all three files.
 
@@ -34,8 +34,8 @@ The library contains replaceable installation media and templates. Guest disks a
 
 ## Phase 3H: NFS protocol change
 
-The NAS was changed to NFSv4.0 while Proxmox still requested NFSv4.1. The package audit detected filesystem capacity errors on two hosts, and storage inspection confirmed an existing NFSv4.1 mount that was no longer usable.
+A NAS protocol configuration change left the Proxmox mounts requesting an unsupported version. The package audit detected filesystem capacity errors on two hosts, and storage inspection confirmed an existing mount that was no longer usable.
 
 The remediation was to disable the shared storage temporarily, reconcile its protocol options with the NAS, clear the old mounts and re-enable it. Check for active library operations and attached installation media before unmounting. Do not force an unmount or recreate the storage definition.
 
-The subsequent package audit passed on all three nodes. The public example inventory and registration prerequisite now use NFSv4.0. Fresh detailed mount output and a repeated cross-node write test were not retained for this change; the original read/write results above refer to NFSv4.1.
+The subsequent package audit passed on all three nodes. The example inventory requires a server-supported version to be supplied locally, and the registration prerequisite validates its format. Fresh detailed mount output and a repeated cross-node write test were not retained for this change; the original read/write results above refer to the initial deployment.

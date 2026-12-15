@@ -18,7 +18,7 @@ The hosts were initially updated and rebooted to establish a consistent software
 
 The initial audit failure exposed a real storage configuration inconsistency rather than a package problem. The [storage validation record](proxmox-storage-validation.md#phase-3h-nfs-protocol-change) explains the protocol mismatch and remediation.
 
-The planning results establish the proposed transactions, not their final installed package lists. Final software versions and detailed post-maintenance guest states were not retained in the supplied results. Repository and storage reports still require operator review, and maintenance must stop if cluster or service health cannot be established.
+The original maintenance playbooks were tested in the homelab. The public versions replace deployment-specific storage dependencies with inventory variables; their sanitized configuration needs local validation before execution. The planning results establish the proposed transactions, not their final installed package lists. Final software versions and detailed post-maintenance guest states were not retained in the supplied results. Repository and storage reports still require operator review, and maintenance must stop if cluster or service health cannot be established.
 
 ## PBS maintenance
 

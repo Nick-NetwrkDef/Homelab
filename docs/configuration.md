@@ -15,7 +15,7 @@ chmod 600 ansible/inventories/local/hosts.yml
 git check-ignore -v ansible/inventories/local/hosts.yml
 ```
 
-Replace the illustrative host, firewall and NFS variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
+Replace the illustrative host, firewall, NFS and maintenance variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
 
 Run Ansible commands from the `ansible/` directory. The project does not select a default inventory, so commands must specify the intended inventory explicitly.
 
@@ -49,6 +49,12 @@ For future API provisioning, keep the token secret in a protected credential sto
 The [example Proxmox group variables](../ansible/inventories/example/group_vars/proxmox.yml) define the storage ID, server address, export path, protocol option and permitted content types. Use the intended deployment values in the ignored local inventory and keep actual NAS export settings and network addresses outside the public repository. The initial policy restricts the library to ISO images and LXC templates.
 
 The [registration procedure](../ansible/README.md#shared-nfs-library-registration) validates the full cluster before running one registration command on the seed. It rejects an existing storage ID rather than reconciling it. Changes to registered storage require separate authorization and a review of the storage and guest dependencies.
+
+## Package maintenance configuration
+
+The [example group variables](../ansible/inventories/example/group_vars/proxmox.yml) include required local storage IDs, the PBS storage ID and the inventory hostname of the PBS VM host. Set these and the shared library ID in the ignored local inventory. Keep the actual NFS protocol option, deployment dependencies, backup configuration and operational output private. The NFS protocol field is intentionally empty in the tracked example and must be set before new registration.
+
+Follow the [maintenance procedure](../ansible/README.md#package-maintenance). Use the full cluster for audit and planning, select one node for installation and provide approval only after reviewing the transaction and the manual prerequisites. Reboots, guest changes and recovery require separate operator decisions.
 
 ## Other infrastructure configuration
 

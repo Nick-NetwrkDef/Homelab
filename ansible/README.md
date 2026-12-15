@@ -338,16 +338,16 @@ The [example group variables](inventories/example/group_vars/proxmox.yml) contai
 | `nfs_storage_id` | `example-library` |
 | `nfs_storage_server` | `10.200.70.10` |
 | `nfs_storage_export` | `/example-library` |
-| `nfs_storage_options` | `vers=4.0` |
+| `nfs_storage_options` | Empty in the example; set `vers=<server-supported-version>` in the ignored local inventory. |
 | `nfs_storage_content` | List containing `iso` and `vztmpl` |
 
-The library holds installation media and templates. VM disks and LXC root filesystems remain on local SSDs, and PBS handles workload backups. The default hard mount is retained. The example requires NFSv4.0 to match the current design; review both the mount options and the registration prerequisite if the server uses another NFS version.
+The library holds installation media and templates. VM disks and LXC root filesystems remain on local SSDs, and PBS handles workload backups. The default hard mount is retained. Set the NFS version to match the server in the local inventory. The registration prerequisite rejects an empty or incorrectly formatted version option; it does not establish protocol compatibility.
 
 ### Registration procedure
 
 The library is already registered in the homelab. The following procedure is for a separately authorized new deployment, not routine verification or repair.
 
-The first play requires the full three-node inventory, rejects check mode and host limits, and uses the existing cluster verifier to check membership and quorum. It validates the intended content types, NFSv4.0 option and Management route through vmbr0, then tests TCP 2049 from each host. The second play runs on the seed, requires an unused storage ID, registers the storage with `pvesm add nfs` and reads back the resulting definition.
+The first play requires the full three-node inventory, rejects check mode and host limits, and uses the existing cluster verifier to check membership and quorum. It validates the intended content types, NFS version option and Management route through vmbr0, then tests TCP 2049 from each host. The second play runs on the seed, requires an unused storage ID, registers the storage with `pvesm add nfs` and reads back the resulting definition.
 
 These checks assume the documented three-node topology and Management interface. They do not establish every export permission or prevent another operator from changing the cluster between checks and registration.
 
@@ -406,27 +406,62 @@ uv run --locked ansible proxmox \
   -a "ls -ld /mnt/pve/example-library/template/iso /mnt/pve/example-library/template/cache"
 ```
 
-Confirm active storage, the intended export and client addresses, and NFSv4.0 read/write hard mounts. The ISO directory is `template/iso`; container templates belong in `template/cache`. Ad hoc command tasks may report CHANGED even when the commands only read state.
+Confirm active storage, the intended export and client addresses, and NFS read/write hard mounts using the configured protocol version. The ISO directory is `template/iso`; container templates belong in `template/cache`. Ad hoc command tasks may report CHANGED even when the commands only read state.
 
 The homelab validation used a unique temporary directory on the expected mount, separate writes from each node, reads of every file from every node and an ownership check to verify the existing root squash mapping. Only the test files and directory were removed, and their absence was confirmed across the cluster. See the [storage validation record](../docs/proxmox-storage-validation.md) for the evidence and limitations. Do not remove the working storage definition to repeat registration tests.
 
 ## Package maintenance
 
-Phase 3H introduced three Ansible maintenance stages for the existing cluster. Deployment-specific playbooks and operational values are maintained separately from this public repository.
+Phase 3H introduced three Ansible playbooks for the existing cluster. The public versions retain the maintenance workflow and use illustrative inventory settings in place of deployment-specific storage dependencies.
 
-| Stage | Scope | Responsibility |
+| Playbook | Scope | Responsibility |
 | --- | --- | --- |
-| Audit | Full cluster | Report PVE, Debian and kernel versions, configured APT sources and priorities, filesystem capacity and storage status. Check dpkg integrity, failed services, cluster membership and quorum. |
-| Plan | Full cluster | Run the audit, reject held packages, refresh APT indexes and simulate a distribution upgrade. Reject proposed removals and unrecognized transaction summaries. |
-| Apply | One explicitly selected node | Check target identity, stopped guests and required storage; refresh indexes, simulate again and require operator approval before installation. Verify package integrity, services and firewall configuration afterward. |
+| [audit_packages.yml](playbooks/audit_packages.yml) | Full cluster | Report PVE, Debian and kernel versions, APT sources and priorities, filesystem capacity and storage status. Check dpkg integrity, failed services, cluster membership and quorum. |
+| [plan_updates.yml](playbooks/plan_updates.yml) | Full cluster, no limits or check mode | Import the audit, reject held packages, refresh APT indexes, simulate upgrades and reject proposed package removals or unrecognized transaction summaries. |
+| [apply_updates.yml](playbooks/apply_updates.yml) | One explicitly selected node | Check target identity, stopped guests, held packages and required storage; refresh indexes, simulate and request explicit approval. Verify cluster membership before installation and check package integrity, services and firewall configuration afterward. |
 
-Review the repository configuration, package changes, storage status and backup readiness before installation. Confirm that the cluster is healthy, no guest or backup operations are in progress, and console access is available. A successful audit reports storage status but does not establish that every backend is active. The simulation also does not lock the package transaction. Keep guest and package state stable while reviewing and applying updates.
+### Inventory settings
 
-The installation uses APT's `--no-remove` safeguard and retains existing dpkg-managed configuration files when conflicts arise. Stop or migrate running guests before maintenance, and review configuration files and package warnings afterward. Reboots and guest startup remain manual.
+Use the [example group variables](inventories/example/group_vars/proxmox.yml) as a template for the ignored local inventory. Set the actual storage IDs and PBS VM host before running maintenance.
 
-Maintain one node at a time, leaving the other two online. When the target hosts PBS, account for the temporary backup service outage and verify access again after restoring the VM. After each reboot, repeat the cluster audit and [firewall verification](playbooks/verify_firewall.yml), inspect storage availability, running versions and guest states, and resolve failures before proceeding.
+| Variable | Purpose |
+| --- | --- |
+| `maintenance_local_storage_ids` | Required local storage backends on the target |
+| `nfs_storage_id` | Required shared library storage |
+| `maintenance_pbs_storage_id` | Required PBS storage backend |
+| `maintenance_pbs_host` | Inventory hostname of the node hosting the PBS VM |
 
-See the [maintenance validation record](../docs/proxmox-maintenance-validation.md) for the test results and separate PBS maintenance procedure.
+The PBS backend is exempt from the apply playbook's storage assertion on the configured PBS host. This allows for its planned shutdown during maintenance. Verify PBS before shutdown and after startup; the exemption itself does not confirm that an outage is planned.
+
+### Execution
+
+From `ansible/`, use the locked environment and an authorized local inventory:
+
+```bash
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/audit_packages.yml
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/plan_updates.yml
+```
+
+Review APT sources, proposed changes, held or kept-back packages, disk capacity and storage status. The audit reports storage status but does not assert that every backend is active. Verify recent backups, console access, all three members online and quorate, package and service health, and no active guest or backup operations. Keep raw audit and package output private.
+
+After stopping or migrating the target's guests, select one inventory hostname. The following uses an illustrative node name:
+
+```bash
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/apply_updates.yml --limit pve-02
+```
+
+Review the new simulation and type `UPDATE pve-02` (substitute the selected hostname) only if installation is authorized. The playbook uses APT's `--no-remove` option and retains existing dpkg-managed configuration files when conflicts arise. The second guest inventory is retrieved after approval but is not asserted, and the simulation is not repeated after approval. Keep guest and package state stable, recheck stopped guests before approval and prevent concurrent maintenance. Do not bypass scope or approval checks with task selection or variable overrides.
+
+Inspect `pveversion -v`, `uname -r`, `dpkg --audit` and `apt-get -s dist-upgrade` after installation, and review any configuration warnings. Reboots and guest state changes remain manual. A missing reboot-required marker does not rule out a necessary reboot. Maintain one node at a time, leaving the other two online; restore intended guest states and PBS access before validating the entire cluster.
+
+```bash
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/audit_packages.yml
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/verify_firewall.yml
+```
+
+Confirm required storage is active, running versions are expected and guests have their intended states. If any step fails, stop maintenance on the remaining nodes and inspect the actual package, service, cluster and storage state before retrying. Installation may have changed the system even if a later check fails.
+
+See the [maintenance validation record](../docs/proxmox-maintenance-validation.md) for test results and the separate PBS procedure.
 
 ## Implementation status
 
