@@ -13,7 +13,15 @@ firewall_management_ports:
 nfs_storage_id: example-library
 nfs_storage_server: 10.200.70.10
 nfs_storage_export: /example-library
-nfs_storage_options: vers=4.1
+# Set a server-supported vers= value in the ignored local inventory.
+nfs_storage_options: ""
 nfs_storage_content:
   - iso
   - vztmpl
+
+# Illustrative maintenance dependencies; use the real IDs and PBS VM host locally.
+maintenance_local_storage_ids:
+  - local
+  - local-lvm
+maintenance_pbs_storage_id: example-backup
+maintenance_pbs_host: "{{ groups['proxmox_seed'][0] }}"
