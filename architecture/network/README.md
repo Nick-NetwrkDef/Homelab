@@ -74,7 +74,7 @@ For example, the Proxmox host needs to connect to Proxmox Backup Server to write
 | --- | --- | --- |
 | Designated admin laptop to Proxmox management | Allow approved management ports | The operator needs to administer the host. |
 | Proxmox host to Proxmox Backup Server | Allow backup service connections | The host needs to send backups to Storage. |
-| Authorized Proxmox hosts to NAS | Allow NFSv4.1 connections | The hosts need shared access to installation media and templates. |
+| Authorized Proxmox hosts to NAS | Allow NFSv4.0 connections | The hosts need shared access to installation media and templates. |
 | Trusted devices to approved service dashboards | Allow required application ports | Users need services, not unrestricted server access. |
 | Services or Kubernetes to DNS and required storage | Allow documented dependencies | Applications need infrastructure to run. |
 | Guest or IoT to Management | Deny by default | These devices have no general reason to manage infrastructure. |

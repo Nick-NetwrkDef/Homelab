@@ -73,7 +73,7 @@ Before introducing clustering, all three hosts were brought to the same software
 | Configuration | Design |
 | --- | --- |
 | Package repositories | Debian stable and security repositories, plus the Proxmox no-subscription repository. Enterprise repositories are disabled because these hosts do not have subscriptions. |
-| Software updates | Each host maintains its own packages and kernel. All three were updated and rebooted before clustering. |
+| Software updates | Packages and kernels are maintained per host. Ansible audits and plans updates across the cluster, with operator-approved installation on one node at a time. |
 | Time synchronization | Chrony keeps the host clocks synchronized. |
 | Name resolution | The UniFi gateway provides DNS. Local host entries map all three node names to their Management addresses. |
 | Hardware health | NVMe SMART data, LVM-thin utilization and CPU microcode were checked on each host. |
@@ -83,6 +83,12 @@ The correct Intel or AMD microcode package is installed on each machine, and all
 Firmware maintenance and IOMMU validation are separate from the initial cluster deployment. GPU passthrough will require its own hardware and virtualization checks.
 
 Proxmox cluster configuration is managed differently from host configuration. Package repositories, network interfaces, Linux accounts and the SSH daemon remain local to each host. Proxmox users, roles, MFA and storage definitions are managed through the cluster filesystem. Cluster-wide access management was configured after formation. This separates local host administration from shared cluster configuration.
+
+### Package maintenance
+
+Proxmox updates can restart services or install a kernel that requires a reboot. Maintenance is performed one host at a time so the remaining two members can retain quorum. Ansible collects host health information, simulates package changes and requires explicit approval before installation. The operator controls guest shutdowns, migrations and reboots.
+
+PBS is maintained separately inside its VM. Maintenance on its underlying hypervisor can temporarily interrupt backup access, so backup availability is checked before and after the planned outage. The cluster, storage, firewall and intended guest states are reviewed after each maintenance window. See the [maintenance workflow](../../ansible/README.md#package-maintenance) and [validation record](../../docs/proxmox-maintenance-validation.md).
 
 ### Ansible control environment
 
@@ -120,14 +126,14 @@ Each host currently uses its own NVMe SSD. Proxmox divides that disk into operat
 | --- | --- | --- |
 | `local` | Directory storage on the host root filesystem | ISO images, container templates and other supported files, including local backup archives when used. |
 | `local-lvm` | LVM-thin block storage | VM virtual disks and LXC root filesystems. |
-| Shared NFS library | NFSv4.1 storage on the QNAP NAS | ISO images and LXC templates only. |
+| Shared NFS library | NFSv4.0 storage on the QNAP NAS | ISO images and LXC templates only. |
 | `pbs-backup` (example ID) | Proxmox Backup Server storage | Backup snapshots written to the Wasabi-backed datastore. |
 
 The desktop has approximately 338 GiB of LVM-thin capacity, and each ThinkCentre has approximately 141 GiB. Thin provisioning allocates physical storage as guest data is written, rather than immediately consuming the entire virtual disk size. Both data and metadata utilization need to be monitored because exhausting either can affect guests using that pool.
 
 The local storage IDs are consistent across the hosts, but the underlying disks are independent. Local storage and backup access were confirmed after clustering. A cluster does not turn three LVM-thin pools into shared storage. Moving a guest to another host requires transferring its disks or restoring a backup unless another storage mechanism has been configured.
 
-The QNAP NAS provides a separate NFSv4.1 export registered as shared Proxmox storage. The [registration playbook](../../ansible/playbooks/configure_nfs_storage.yml) checks all three hosts and runs the storage registration command once through the seed. The storage definition is shared through pmxcfs, and Proxmox manages the mount on each node. All three hosts reported active storage and successfully read and wrote shared files through the permanent mounts. The allowed content types are ISO images and LXC templates; guest disks remain on local SSDs and PBS remains separate. See the [storage architecture](../storage/README.md) and [storage validation record](../../docs/proxmox-storage-validation.md) for the access controls and deployment results.
+The QNAP NAS provides a separate NFSv4.0 export registered as shared Proxmox storage. The library initially used NFSv4.1; the mount configuration was updated when the NAS protocol changed. The [registration playbook](../../ansible/playbooks/configure_nfs_storage.yml) checks all three hosts and runs the storage registration command once through the seed. The storage definition is shared through pmxcfs, and Proxmox manages the mount on each node. During the initial NFSv4.1 registration, all three hosts reported active storage and successfully read and wrote shared files through the permanent mounts. The allowed content types are ISO images and LXC templates; guest disks remain on local SSDs and PBS remains separate. See the [storage architecture](../storage/README.md) and [storage validation record](../../docs/proxmox-storage-validation.md) for the access controls and deployment results.
 
 Local backup archives previously occupied approximately 60 GiB of the desktop's root filesystem. They were removed after current application backups were verified and a restore was tested. Routine application backups now go to PBS rather than accumulating on the same disk as the hypervisor.
 

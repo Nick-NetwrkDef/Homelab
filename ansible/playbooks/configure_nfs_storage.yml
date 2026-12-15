@@ -27,7 +27,7 @@
           - nfs_storage_id | length > 0
           - nfs_storage_server | length > 0
           - nfs_storage_export.startswith('/')
-          - nfs_storage_options == 'vers=4.1'
+          - nfs_storage_options == 'vers=4.0'
           - (nfs_storage_content | sort) == ['iso', 'vztmpl']
 
     - name: Read route to NFS server

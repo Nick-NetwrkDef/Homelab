@@ -13,7 +13,7 @@ firewall_management_ports:
 nfs_storage_id: example-library
 nfs_storage_server: 10.200.70.10
 nfs_storage_export: /example-library
-nfs_storage_options: vers=4.1
+nfs_storage_options: vers=4.0
 nfs_storage_content:
   - iso
   - vztmpl

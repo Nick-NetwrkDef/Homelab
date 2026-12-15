@@ -338,16 +338,16 @@ The [example group variables](inventories/example/group_vars/proxmox.yml) contai
 | `nfs_storage_id` | `example-library` |
 | `nfs_storage_server` | `10.200.70.10` |
 | `nfs_storage_export` | `/example-library` |
-| `nfs_storage_options` | `vers=4.1` |
+| `nfs_storage_options` | `vers=4.0` |
 | `nfs_storage_content` | List containing `iso` and `vztmpl` |
 
-The library holds installation media and templates. VM disks and LXC root filesystems remain on local SSDs, and PBS handles workload backups. The default hard mount is retained.
+The library holds installation media and templates. VM disks and LXC root filesystems remain on local SSDs, and PBS handles workload backups. The default hard mount is retained. The example requires NFSv4.0 to match the current design; review both the mount options and the registration prerequisite if the server uses another NFS version.
 
 ### Registration procedure
 
 The library is already registered in the homelab. The following procedure is for a separately authorized new deployment, not routine verification or repair.
 
-The first play requires the full three-node inventory, rejects check mode and host limits, and uses the existing cluster verifier to check membership and quorum. It validates the intended content types, NFSv4.1 option and Management route through vmbr0, then tests TCP 2049 from each host. The second play runs on the seed, requires an unused storage ID, registers the storage with `pvesm add nfs` and reads back the resulting definition.
+The first play requires the full three-node inventory, rejects check mode and host limits, and uses the existing cluster verifier to check membership and quorum. It validates the intended content types, NFSv4.0 option and Management route through vmbr0, then tests TCP 2049 from each host. The second play runs on the seed, requires an unused storage ID, registers the storage with `pvesm add nfs` and reads back the resulting definition.
 
 These checks assume the documented three-node topology and Management interface. They do not establish every export permission or prevent another operator from changing the cluster between checks and registration.
 
@@ -406,9 +406,27 @@ uv run --locked ansible proxmox \
   -a "ls -ld /mnt/pve/example-library/template/iso /mnt/pve/example-library/template/cache"
 ```
 
-Confirm active storage, the intended export and client addresses, and NFSv4.1 read/write hard mounts. The ISO directory is `template/iso`; container templates belong in `template/cache`. Ad hoc command tasks may report CHANGED even when the commands only read state.
+Confirm active storage, the intended export and client addresses, and NFSv4.0 read/write hard mounts. The ISO directory is `template/iso`; container templates belong in `template/cache`. Ad hoc command tasks may report CHANGED even when the commands only read state.
 
 The homelab validation used a unique temporary directory on the expected mount, separate writes from each node, reads of every file from every node and an ownership check to verify the existing root squash mapping. Only the test files and directory were removed, and their absence was confirmed across the cluster. See the [storage validation record](../docs/proxmox-storage-validation.md) for the evidence and limitations. Do not remove the working storage definition to repeat registration tests.
+
+## Package maintenance
+
+Phase 3H introduced three Ansible maintenance stages for the existing cluster. Deployment-specific playbooks and operational values are maintained separately from this public repository.
+
+| Stage | Scope | Responsibility |
+| --- | --- | --- |
+| Audit | Full cluster | Report PVE, Debian and kernel versions, configured APT sources and priorities, filesystem capacity and storage status. Check dpkg integrity, failed services, cluster membership and quorum. |
+| Plan | Full cluster | Run the audit, reject held packages, refresh APT indexes and simulate a distribution upgrade. Reject proposed removals and unrecognized transaction summaries. |
+| Apply | One explicitly selected node | Check target identity, stopped guests and required storage; refresh indexes, simulate again and require operator approval before installation. Verify package integrity, services and firewall configuration afterward. |
+
+Review the repository configuration, package changes, storage status and backup readiness before installation. Confirm that the cluster is healthy, no guest or backup operations are in progress, and console access is available. A successful audit reports storage status but does not establish that every backend is active. The simulation also does not lock the package transaction. Keep guest and package state stable while reviewing and applying updates.
+
+The installation uses APT's `--no-remove` safeguard and retains existing dpkg-managed configuration files when conflicts arise. Stop or migrate running guests before maintenance, and review configuration files and package warnings afterward. Reboots and guest startup remain manual.
+
+Maintain one node at a time, leaving the other two online. When the target hosts PBS, account for the temporary backup service outage and verify access again after restoring the VM. After each reboot, repeat the cluster audit and [firewall verification](playbooks/verify_firewall.yml), inspect storage availability, running versions and guest states, and resolve failures before proceeding.
+
+See the [maintenance validation record](../docs/proxmox-maintenance-validation.md) for the test results and separate PBS maintenance procedure.
 
 ## Implementation status
 

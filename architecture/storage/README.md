@@ -56,7 +56,7 @@ The NAS is administered locally through HTTPS using a separate administrator acc
 ```mermaid
 flowchart TB
     admins["Approved administrative clients"] -->|"HTTPS"| gateway["UniFi firewall"]
-    hosts["Authorized Proxmox hosts"] -->|"NFSv4.1 over TCP"| gateway
+    hosts["Authorized Proxmox hosts"] -->|"NFSv4.0 over TCP"| gateway
     gateway --> firewall["QuFirewall"]
     local["Clients on Storage VLAN"] --> firewall
     firewall --> admin["QTS administration<br/>Account permissions and MFA"]
@@ -64,7 +64,7 @@ flowchart TB
     nfs --> library["Proxmox library share"]
 ```
 
-The first shared storage integration uses NFSv4.1. The export is restricted to the three Proxmox hosts, and the corresponding network and host firewall policies restrict access to the NFS service. This allows the hosts to access the same files without creating a separate copy on each local disk.
+The library initially used NFSv4.1. It was changed to NFSv4.0 during Phase 3H, with the Proxmox mount options updated to match the NAS. The export is restricted to the three Proxmox hosts, and the corresponding network and host firewall policies restrict access to the NFS service. This allows the hosts to access the same files without creating a separate copy on each local disk.
 
 NFS uses AUTH_SYS for this export, which means the server relies on Unix user and group identities supplied by the client. Root squashing maps requests from a remote root user to a restricted local identity rather than preserving root privileges on the export. Root squashing does not provide cryptographic client authentication or encrypt the network traffic. The authorized hosts must still be trusted, and the export's file permissions remain part of its access control.
 
@@ -77,14 +77,14 @@ After cluster formation and the host firewall rollout, the [Ansible registration
 | Setting | Design |
 | --- | --- |
 | Backend | Shared NFS storage |
-| Protocol | NFSv4.1 over TCP |
+| Protocol | NFSv4.0 over TCP |
 | Mount behavior | Read/write, hard mount |
 | Content | ISO images (`iso`) and LXC templates (`vztmpl`) |
-| Availability | Active on all three cluster members |
+| Availability | Shared across all three cluster members |
 
 The library uses the standard Proxmox content directories, `template/iso` and `template/cache`. It is not enabled for VM disks, container root filesystems, backups or snippets. An outage of the NAS can interrupt library operations, but normal guest disk access remains local to the hypervisors.
 
-Each host successfully wrote a test file and read the files from the other hosts. The files were owned by the restricted storage identity rather than root, consistent with the configured root squash mapping. The temporary files and directory were removed and their absence verified. The [storage validation record](../../docs/proxmox-storage-validation.md) describes the checks and their limitations.
+During the initial NFSv4.1 deployment, each host successfully wrote a test file and read the files from the other hosts. The files were owned by the restricted storage identity rather than root, consistent with the configured root squash mapping. The temporary files and directory were removed and their absence verified. The [storage validation record](../../docs/proxmox-storage-validation.md) describes the checks and their limitations.
 
 ## Data protection and recovery
 

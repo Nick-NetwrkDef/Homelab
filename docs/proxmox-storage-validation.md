@@ -31,3 +31,11 @@ The ownership check confirms the observed identity mapping, not the entire NAS p
 The library is active across the cluster and the shared file access and cleanup checks passed. The tests do not establish every export permission boundary, behavior during a NAS or network outage, or backup recovery. Unauthorized-client denial was tested during initial infrastructure preparation and was not repeated during registration.
 
 The library contains replaceable installation media and templates. Guest disks and container root filesystems remain on local SSDs, and workload backups remain separate in PBS. The [storage architecture](../architecture/storage/README.md) explains the NAS design, and the [Ansible procedure](../ansible/README.md#shared-nfs-library-registration) describes registration and verification. Phase 3G subsequently implemented backup management and independent configuration exports; see the [backup validation record](proxmox-backup-validation.md).
+
+## Phase 3H: NFS protocol change
+
+The NAS was changed to NFSv4.0 while Proxmox still requested NFSv4.1. The package audit detected filesystem capacity errors on two hosts, and storage inspection confirmed an existing NFSv4.1 mount that was no longer usable.
+
+The remediation was to disable the shared storage temporarily, reconcile its protocol options with the NAS, clear the old mounts and re-enable it. Check for active library operations and attached installation media before unmounting. Do not force an unmount or recreate the storage definition.
+
+The subsequent package audit passed on all three nodes. The public example inventory and registration prerequisite now use NFSv4.0. Fresh detailed mount output and a repeated cross-node write test were not retained for this change; the original read/write results above refer to NFSv4.1.
