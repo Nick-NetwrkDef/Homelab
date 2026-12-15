@@ -1,0 +1,129 @@
+---
+- name: Audit packages and system health
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    # Get PVE version, debian version, and kernel version for our hosts
+    - name: Retrieve hostname
+      ansible.builtin.command: hostname -s
+      register: remote_hostname
+      changed_when: false
+
+    - name: Get PVE version
+      ansible.builtin.command: pveversion
+      register: pve_version
+      changed_when: false
+
+    - name: Get Debian version
+      ansible.builtin.command: cat /etc/debian_version
+      register: debian_version
+      changed_when: false
+
+    - name: Get kernel version
+      ansible.builtin.command: uname -r
+      register: kernel_version
+      changed_when: false
+
+    - name: Report host information
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ remote_hostname.stdout }}"
+          proxmox_version: "{{ pve_version.stdout }}"
+          debian_version: "{{ debian_version.stdout }}"
+          kernel: "{{ kernel_version.stdout }}"
+
+    # Check traditional repository configuration
+    - name: Check traditional APT sources file
+      ansible.builtin.stat:
+        path: /etc/apt/sources.list
+      register: apt_sources_list
+
+    - name: Report traditional APT sources file status
+      ansible.builtin.debug:
+        msg: "Traditional sources.list exists: {{ apt_sources_list.stat.exists }}"
+
+    # Check repository filenames and permissions
+    - name: Get repository filenames and permissions
+      ansible.builtin.command: ls -l /etc/apt/sources.list.d/
+      register: repository_files
+      changed_when: false
+
+    # Get configured repositories
+    - name: Get APT repository configuration
+      ansible.builtin.command:
+        cmd: >-
+          grep -RHnE
+          '^(deb |Types:|URIs:|Suites:|Components:|Enabled:|Signed-By:)'
+          --include='*.list'
+          --include='*.sources'
+          /etc/apt/
+      register: apt_sources
+      changed_when: false
+
+    # Get repository policy
+    - name: Get repository policy
+      ansible.builtin.command: apt-cache policy
+      register: apt_cache
+      changed_when: false
+
+    - name: Report repository information
+      ansible.builtin.debug:
+        msg:
+          files: "{{ repository_files.stdout_lines }}"
+          sources: "{{ apt_sources.stdout_lines }}"
+          policy: "{{ apt_cache.stdout_lines }}"
+
+    # Check package database integrity
+    - name: Check package database integrity
+      ansible.builtin.command: dpkg --audit
+      register: db_integrity
+      changed_when: false
+
+    - name: Verify package database integrity
+      ansible.builtin.assert:
+        that:
+          - (db_integrity.stdout | trim | length) == 0
+          - (db_integrity.stderr | trim | length) == 0
+        success_msg: "Package database integrity valid"
+        fail_msg: >-
+          Package database audit reported issues:
+          {{ db_integrity.stdout }}
+          {{ db_integrity.stderr }}
+
+    - name: Get failed services
+      ansible.builtin.command: >-
+        systemctl --failed --type=service
+        --no-legend --plain --no-pager
+      register: failed_services
+      changed_when: false
+
+    - name: Verify no failed services
+      ansible.builtin.assert:
+        that:
+          - (failed_services.stdout | trim | length) == 0
+        success_msg: "No failed systemd services"
+        fail_msg: "{{ failed_services.stdout }}"
+
+    - name: Get filesystem capacity
+      ansible.builtin.command: df -hT
+      register: filesystem_capacity
+      changed_when: false
+
+    - name: Get Proxmox storage status
+      ansible.builtin.command: pvesm status
+      register: storage_status
+      changed_when: false
+
+    - name: Report storage information
+      ansible.builtin.debug:
+        msg:
+          filesystems: "{{ filesystem_capacity.stdout_lines }}"
+          proxmox_storage: "{{ storage_status.stdout_lines }}"
+
+    - name: Verify cluster membership and quorum
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox'] }}"

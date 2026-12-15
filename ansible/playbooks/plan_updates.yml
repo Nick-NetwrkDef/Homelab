@@ -1,0 +1,112 @@
+---
+- name: Validate package planning scope
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Verify execution scope
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - (ansible_limit | default('') | length) == 0
+          - groups['proxmox'] | length == 3
+          - (ansible_play_hosts_all | sort) == (groups['proxmox'] | sort)
+        fail_msg: "Run against the full cluster without check mode or host limits."
+
+# Verify infrastructure health before planning updates
+- name: Audit infrastructure
+  ansible.builtin.import_playbook: audit_packages.yml
+
+- name: Plan package updates
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+
+  environment:
+    LC_ALL: C
+
+  tasks:
+    # Check for held packages
+    - name: Get held packages
+      ansible.builtin.command: apt-mark showhold
+      register: held_packages
+      changed_when: false
+
+    - name: Verify no held packages
+      ansible.builtin.assert:
+        that:
+          - (held_packages.stdout | trim | length) == 0
+        success_msg: "No held packages"
+        fail_msg: >-
+          Held packages require manual review:
+          {{ held_packages.stdout }}
+
+    # Refresh package indexes
+    - name: Refresh APT package indexes
+      ansible.builtin.command:
+        argv:
+          - apt-get
+          - -o
+          - APT::Update::Error-Mode=any
+          - update
+      register: apt_update
+      changed_when: true
+
+    - name: Report package index refresh
+      ansible.builtin.debug:
+        msg:
+          output: "{{ apt_update.stdout_lines }}"
+          warnings: "{{ apt_update.stderr_lines }}"
+
+    # Simulate package upgrades
+    - name: Simulate distribution upgrade
+      ansible.builtin.command:
+        cmd: apt-get -s dist-upgrade
+      register: upgrade_plan
+      changed_when: false
+
+    - name: Report proposed package changes
+      ansible.builtin.debug:
+        msg:
+          output: "{{ upgrade_plan.stdout_lines }}"
+          warnings: "{{ upgrade_plan.stderr_lines }}"
+
+    # Extract transaction summary
+    - name: Extract package upgrade summary
+      ansible.builtin.set_fact:
+        upgrade_summary: >-
+          {{ upgrade_plan.stdout_lines
+          | select('match', '^[0-9]+ upgraded,')
+          | list }}
+
+    - name: Verify upgrade summary exists
+      ansible.builtin.assert:
+        that:
+          - upgrade_summary | length == 1
+        fail_msg: "Unable to identify the APT transaction summary."
+
+    # Reject unsafe package transactions
+    - name: Verify no packages will be removed
+      ansible.builtin.assert:
+        that:
+          - >-
+            upgrade_summary[0] is match(
+            '^[0-9]+ upgraded, [0-9]+ newly installed, 0 to remove and [0-9]+ not upgraded[.]$')
+          - >-
+            (upgrade_plan.stdout_lines
+            | select('match', '^(Remv|Purg) ')
+            | list | length) == 0
+        success_msg: "No package removals detected"
+        fail_msg: >-
+          Unsafe or unexpected package transaction:
+          {{ upgrade_summary }}
+
+    # Report final plan
+    - name: Report update planning results
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ inventory_hostname }}"
+          transaction: "{{ upgrade_summary[0] }}"
+          packages_installed: false
+          operator_review_required: true
