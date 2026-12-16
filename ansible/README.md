@@ -48,7 +48,7 @@ chmod 600 inventories/local/hosts.yml
 git check-ignore -v inventories/local/hosts.yml
 ```
 
-Edit the local inventory to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. The recursive copy also includes the example firewall and NFS group variables and the seed's host variables. Review and replace their illustrative values before any firewall or storage operation. If the seed hostname differs from the example, rename its host variable file to match the inventory. Existing files are not overwritten by the copy, so review them for stale settings. Never run remote tasks against the example inventory. Keep deployment values and credentials outside the tracked files.
+Edit the local inventory to contain the actual hostnames, addresses, groups, cluster name and SSH identity path. The recursive copy includes the example firewall, storage, maintenance and health group variables and the seed's host variables. Review and replace their illustrative values before any firewall or storage operation. If the seed hostname differs from the example, rename its host variable file to match the inventory. Existing files are not overwritten by the copy, so review them for stale settings. Never run remote tasks against the example inventory. Keep deployment values and credentials outside the tracked files.
 
 ## SSH authentication
 
@@ -462,6 +462,105 @@ uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/verify
 Confirm required storage is active, running versions are expected and guests have their intended states. If any step fails, stop maintenance on the remaining nodes and inspect the actual package, service, cluster and storage state before retrying. Installation may have changed the system even if a later check fails.
 
 See the [maintenance validation record](../docs/proxmox-maintenance-validation.md) for test results and the separate PBS procedure.
+
+## Logging and health verification
+
+Phase 3H H7 standardized persistent system journals across the hypervisors and established a repeatable read-only infrastructure health check. PBS is not a member of the Proxmox inventory and receives the equivalent logging policy manually.
+
+| File | Purpose |
+| --- | --- |
+| [configure_logging.yml](playbooks/configure_logging.yml) | Apply the journal retention drop-in and inspect service and configuration state. |
+| [90-homelab-retention.conf](files/90-homelab-retention.conf) | Reusable journal policy: persistent storage, compression, 2 GiB cap, 10 GiB keep-free setting and 90-day maximum retention. |
+| [verify_health.yml](playbooks/verify_health.yml) | Read-only cluster, time, systemd, storage, filesystem, thin-pool and SMART checks. |
+
+### Inventory settings
+
+The [example group variables](inventories/example/group_vars/proxmox.yml) and [example host variables](inventories/example/host_vars/server.yml) show the inputs. Use an ignored local inventory and replace illustrative values with verified deployment values.
+
+| Variable | Purpose |
+| --- | --- |
+| `maintenance_local_storage_ids` | Required local storage backends |
+| `nfs_storage_id` | Required shared library backend |
+| `maintenance_pbs_storage_id` | Required PBS storage backend |
+| `health_thin_pool` | LVM pool to verify, expressed as VG/LV |
+| `health_nvme_device` | NVMe controller device to query with smartctl |
+| `health_extra_services` | Optional host-specific services to verify; the example adds Tailscale on the emergency-access host |
+
+The health verifier reuses the local, shared library and PBS storage identifiers from the maintenance inventory. Review the thin pool and NVMe device on each host, overriding the illustrative group values in local host variables if needed. If no explicit additional service list exists, the playbook includes Tailscale on a host with the Tailscale firewall interface variable defined.
+
+### Journal configuration
+
+The logging playbook requires an active journal and an existing persistent journal directory. It installs a managed drop-in with a backup on replacement and uses a notified handler to restart journald only when the file changes. Hosts are processed individually.
+
+Review available capacity and retention requirements before deployment. The drop-in can cause historical records to be removed under the new limits; it does not guarantee a minimum retention period. Static syntax validation does not contact the hosts:
+
+```bash
+uv run --locked ansible-playbook -i inventories/example/hosts.yml playbooks/configure_logging.yml --syntax-check
+uv run --locked ansible-playbook -i inventories/example/hosts.yml playbooks/verify_health.yml --syntax-check
+```
+
+On a separately authorized local deployment, preview the change on one selected host. Substitute the actual hostname for the illustrative example:
+
+```bash
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/configure_logging.yml --limit pve-02 --check --diff
+```
+
+Check mode reports proposed changes, while the configuration and service checks read the actual current state. If the preview is approved, apply to the same host without check mode, verify the journal is active and the expected drop-in and cap are present, and proceed to the remaining nodes individually or with the playbook's serial execution. A subsequent full run should report zero changes and failures. Do not purge history just to validate retention.
+
+PBS uses the same reusable drop-in through a separately authorized local configuration. Review its actual persistent directory and capacity, install the file under `/etc/systemd/journald.conf.d/` with root ownership and mode 0644, restart journald only if changed, and check:
+
+```bash
+systemd-analyze cat-config systemd/journald.conf
+systemctl is-active systemd-journald.service
+journalctl --disk-usage
+journalctl --list-boots --no-pager
+```
+
+Confirm the backup API, proxy and required remote-access services remain active. Do not target PBS with the PVE playbook.
+
+### Read-only health verification
+
+From `ansible/`, against the full authorized local inventory:
+
+```bash
+uv run --locked ansible-playbook -i inventories/local/hosts.yml playbooks/verify_health.yml
+```
+
+The playbook requires all three members in normal execution. It imports the shared cluster verifier, collects each class of health data once per node and asserts cluster connectivity, synchronization, required services, storage availability and capacity, root usage, thin-pool data and metadata capacity, and NVMe health. It rejects check mode and a partial cluster at the initial assertion. Do not bypass that assertion through task selection or variable overrides.
+
+Require a successful recap with no changed or failed tasks. Investigate a failed assertion using the relevant command output rather than automatically restarting services or changing storage or quorum. Keep detailed results private.
+
+PBS is verified separately. The following cache path is illustrative; substitute the actual authorized local path before execution.
+
+```bash
+cache_mount=/mnt/datastore/example-cache
+
+systemctl --failed --no-pager
+systemctl is-active proxmox-backup.service proxmox-backup-proxy.service systemd-journald.service
+timedatectl
+df -hT / "$cache_mount"
+findmnt -T "$cache_mount"
+proxmox-backup-manager datastore list
+journalctl -u proxmox-backup.service -u proxmox-backup-proxy.service \
+  --since "24 hours ago" -p warning --no-pager
+```
+
+Verify the relevant remote-access service as applicable. Confirm the actual cache mount matches the intended filesystem, and review backup and verification task history separately. A local capacity check is not a remote-object verification or an independent backup.
+
+### Native notification delivery
+
+Inspect the SMART daemon's effective configuration and review the PVE and PBS native notification matchers. To verify the downstream local root-mail route on an authorized deployment, send clearly labeled test messages with separate operator approval:
+
+```bash
+uv run --locked ansible proxmox \
+  -i inventories/local/hosts.yml \
+  -m ansible.builtin.shell \
+  -a 'printf "To: root\nSubject: [TEST] H7 notification from %s\n\nLocal system mail delivery test.\n" "$(hostname)" | /usr/sbin/sendmail -t'
+```
+
+This sends one message per host and does not trigger a real SMART error. Verify receipt at the approved destination. In PBS, inspect the failure matcher and its target under Configuration → Notifications and use the target's Test action. Keep destinations, raw alerts and results private. NAS and UniFi logging and native alerting require separate validation.
+
+See the [observability validation record](../docs/observability-validation.md) and [architecture](../architecture/observability/README.md) for the successful original deployment checks and their limitations. The sanitized inventory and health-check variable substitutions require local validation before live use.
 
 ## Implementation status
 

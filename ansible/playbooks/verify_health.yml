@@ -1,0 +1,152 @@
+---
+- name: Verify Proxmox infrastructure health
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+  environment:
+    LC_ALL: C
+
+  vars:
+    health_expected_nodes: 3
+    health_max_clock_correction_s: 0.1
+    health_max_storage_used_pct: 90
+    health_max_thin_metadata_pct: 85
+    health_max_nvme_used_pct: 95
+
+    health_services:
+      - pve-cluster.service
+      - corosync.service
+      - pvedaemon.service
+      - pveproxy.service
+      - pvestatd.service
+      - proxmox-firewall.service
+      - systemd-journald.service
+      - chrony.service
+      - smartmontools.service
+      - ssh.service
+    required_services: >-
+      {{ health_services + (health_extra_services | default(
+      ['tailscaled.service'] if firewall_tailscale_interface is defined else [])) }}
+
+    health_storages: >-
+      {{ maintenance_local_storage_ids + [nfs_storage_id, maintenance_pbs_storage_id] }}
+
+    health_probes:
+      corosync: corosync-cfgtool -s
+      ntp: timedatectl show -p NTPSynchronized --value
+      chrony: chronyc tracking
+      failed_units: systemctl --failed --no-legend --plain --no-pager
+      services: >-
+        systemctl show --no-pager -p Id,LoadState,ActiveState,SubState
+        {{ required_services | join(' ') }}
+      storage: pvesh get /nodes/localhost/storage --output-format json
+      root: df --output=pcent /
+      thin: >-
+        lvs --reportformat json -o vg_name,lv_name,data_percent,metadata_percent
+        {{ health_thin_pool }}
+      smart: smartctl -j -H -A -d nvme {{ health_nvme_device }}
+
+    output: >-
+      {{ dict(probes.results | map(attribute='item.key') | zip(probes.results | map(attribute='stdout'))) }}
+    corosync_lines: "{{ output.corosync.splitlines() }}"
+    peer_rows: "{{ corosync_lines | map('trim') | select('match', '^nodeid:') | list }}"
+    peer_states: >-
+      {{ peer_rows | map('regex_replace', '^.*:', '') | map('trim') | list }}
+    clock_matches: >-
+      {{ output.chrony | regex_findall('(?m)^System time[ ]*:[ ]*([0-9]+(?:[.][0-9]+)?) seconds (?:fast|slow) of NTP time[ ]*$') }}
+    leap_matches: >-
+      {{ output.chrony.splitlines() | select('match', '^Leap status[ ]*:[ ]*Normal[ ]*$') | list }}
+    service_lines: "{{ output.services.splitlines() }}"
+    service_ids: "{{ output.services | regex_findall('(?m)^Id=(.+)$') }}"
+    storage_rows: "{{ output.storage | from_json }}"
+    root_matches: >-
+      {{ output.root.splitlines() | map('trim') | select('match', '^[0-9]+%$') | map('replace', '%', '') | list }}
+    thin_rows: "{{ (output.thin | from_json).report[0].lv }}"
+    thin_pool: "{{ thin_rows[0] }}"
+    smart_data: "{{ output.smart | from_json }}"
+    nvme: "{{ smart_data.nvme_smart_health_information_log }}"
+
+  tasks:
+    - name: Require the full cluster and normal execution
+      ansible.builtin.assert:
+        that:
+          - groups['proxmox'] | length == health_expected_nodes
+          - (ansible_play_hosts_all | sort) == (groups['proxmox'] | sort)
+          - not ansible_check_mode
+        quiet: true
+      run_once: true
+
+    - name: Verify membership and quorum
+      ansible.builtin.import_tasks: tasks/verify_cluster.yml
+      vars:
+        cluster_status_target: "{{ inventory_hostname }}"
+        expected_cluster_members: "{{ groups['proxmox'] }}"
+
+    - name: Collect read-only health data
+      ansible.builtin.command:
+        cmd: "{{ item.value }}"
+      loop: "{{ health_probes | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: probes
+      changed_when: false
+
+    - name: Verify cluster connectivity, time and services
+      ansible.builtin.assert:
+        that:
+          - (corosync_lines | select('match', '^LINK ID ') | list) == ['LINK ID 0 udp']
+          - (peer_states | sort) == (['connected'] * (health_expected_nodes - 1) + ['localhost'])
+          - output.ntp | trim == 'yes'
+          - clock_matches | length == 1
+          - clock_matches[0] | float <= health_max_clock_correction_s
+          - leap_matches | length == 1
+          - output.failed_units | trim | length == 0
+          - (service_ids | sort) == (required_services | sort)
+          - (service_lines | select('equalto', 'LoadState=loaded') | list | length) == required_services | length
+          - (service_lines | select('equalto', 'ActiveState=active') | list | length) == required_services | length
+          - (service_lines | select('equalto', 'SubState=running') | list | length) == required_services | length
+        quiet: true
+
+    - name: Verify required storage availability and reported capacity
+      ansible.builtin.assert:
+        that:
+          - storage_matches | length == 1
+          - storage_matches[0].enabled | int == 1
+          - storage_matches[0].active | int == 1
+          - storage_matches[0].total | int > 0
+          - 0 <= (storage_matches[0].used_fraction | float(-1)) < health_max_storage_used_pct / 100
+        quiet: true
+      loop: "{{ health_storages }}"
+      vars:
+        storage_matches: "{{ storage_rows | selectattr('storage', 'equalto', item) | list }}"
+
+    - name: Verify root, thin pool and NVMe health
+      ansible.builtin.assert:
+        that:
+          - root_matches | length == 1
+          - root_matches[0] | int < health_max_storage_used_pct
+          - thin_rows | length == 1
+          - (thin_pool.vg_name ~ '/' ~ thin_pool.lv_name) == health_thin_pool
+          - (thin_pool.data_percent | trim) is match('^[0-9]+([.][0-9]+)?$')
+          - (thin_pool.metadata_percent | trim) is match('^[0-9]+([.][0-9]+)?$')
+          - thin_pool.data_percent | float < health_max_storage_used_pct
+          - thin_pool.metadata_percent | float < health_max_thin_metadata_pct
+          - smart_data.smart_status.passed == true
+          - nvme.critical_warning == 0
+          - nvme.media_errors == 0
+          - nvme.available_spare > nvme.available_spare_threshold
+          - 0 <= nvme.percentage_used < health_max_nvme_used_pct
+        quiet: true
+
+    - name: Report validated node health
+      ansible.builtin.debug:
+        msg:
+          status: healthy
+          clock_correction_ms: "{{ (clock_matches[0] | float * 1000) | round(3) }}"
+          root_used_pct: "{{ root_matches[0] | int }}"
+          thin_data_used_pct: "{{ thin_pool.data_percent | float }}"
+          thin_metadata_used_pct: "{{ thin_pool.metadata_percent | float }}"
+          nvme_temperature_c: "{{ nvme.temperature }}"
+          nvme_endurance_used_pct: "{{ nvme.percentage_used }}"
+          nvme_error_log_entries: "{{ nvme.num_err_log_entries }}"
+

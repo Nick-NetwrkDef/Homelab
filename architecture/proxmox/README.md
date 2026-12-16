@@ -242,13 +242,19 @@ Each member has one vote, so the three-node cluster requires two votes for quoru
 
 A cluster provides centralized management and a way to coordinate decisions across the hosts. It does not automatically replicate guest disks or restart failed workloads. Proxmox HA and shared or replicated guest disks are outside the initial cluster implementation. The single physical network path on each host also limits how much network failure the cluster can tolerate.
 
+## Logging and health verification
+
+The hypervisors use persistent system journals and native resource metrics. An explicit, bounded retention policy is managed by Ansible, with the equivalent policy applied manually to PBS. A separate read-only health playbook verifies membership, quorum, time synchronization, required services and storage, thin-pool capacity and physical NVMe health. The PBS operating system and datastore are inspected independently. Native notification and SMART configuration remain in use.
+
+See the [observability architecture](../observability/README.md) for the current logging and monitoring relationships and the [Ansible procedure](../../ansible/README.md#logging-and-health-verification) for repeatable operational checks.
+
 ## Relationship to Kubernetes
 
 K3s is planned to run in VMs provisioned on Proxmox, with its node interfaces on Kubernetes VLAN 50. Proxmox will be responsible for the VM lifecycle and the physical compute resources, while Kubernetes will manage containerized applications inside those VMs.
 
 Corosync coordinates the hypervisor cluster. A future highly available K3s control plane will have its own distributed datastore and quorum through embedded etcd. Cilium is planned for pod networking and network policy, and Hubble for observing workload traffic. These components operate at different layers and do not replace Corosync.
 
-The three-node virtualization cluster is operational, with centralized management, host firewall enforcement and a shared NFS library. Phase 3G implemented backup management and independent configuration exports. H5 validated the deployed backup policy, verification and guest recovery within the current lab scope. Full disaster recovery testing and the remaining security and management checks are separate from that validation. Kubernetes, automated provisioning and HA remain separate work.
+The three-node virtualization cluster is operational, with centralized management, host firewall enforcement and a shared NFS library. Phase 3G implemented backup management and independent configuration exports. H5 validated the deployed backup policy, verification and guest recovery within the current lab scope. H6 established rolling package maintenance and H7 standardized persistent journal retention and validated infrastructure health. The [observability validation record](../../docs/observability-validation.md) distinguishes successful health checks from pending alert delivery verification. Full disaster recovery testing remains separate from those results. Kubernetes, automated provisioning and HA remain separate work.
 
 ## References
 

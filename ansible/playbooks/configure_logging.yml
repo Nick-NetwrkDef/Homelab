@@ -1,0 +1,68 @@
+---
+- name: Configure systemd logging
+  hosts: proxmox
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    # Check if systemd-journald is active
+    - name: Get journald active status
+      ansible.builtin.command: systemctl is-active systemd-journald
+      check_mode: false
+      changed_when: false
+
+    # Check for persistent logging
+    - name: Check if journal directory exists
+      ansible.builtin.stat:
+        path: /var/log/journal
+      register: journal_path
+
+    - name: Check if path is a directory
+      ansible.builtin.fail:
+        msg: "The persistent journal path does not exist or is not a directory"
+      when: not journal_path.stat.exists or not journal_path.stat.isdir
+
+    # Check if custom logging configuration journald.conf.d exists
+    - name: Create journald configuration directory
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy journal retention configuration
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/90-homelab-retention.conf"
+        dest: /etc/systemd/journald.conf.d/90-homelab-retention.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      notify: Restart journald
+
+    - name: Apply pending configuration changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Get journald active status
+      ansible.builtin.command: systemctl is-active systemd-journald
+      check_mode: false
+      changed_when: false
+
+    - name: Retrieve journal configuration
+      ansible.builtin.command: systemd-analyze cat-config systemd/journald.conf
+      register: journal_config
+      changed_when: false
+      check_mode: false
+
+    - name: Report journal configuration
+      ansible.builtin.debug:
+        var: journal_config.stdout_lines
+
+  handlers:
+    - name: Restart journald
+      ansible.builtin.systemd_service:
+        name: systemd-journald.service
+        state: restarted
+      when: not ansible_check_mode

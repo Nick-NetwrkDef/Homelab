@@ -4,3 +4,7 @@
 firewall_tailscale_interface: tailscale0
 firewall_tailscale_source: 192.0.2.10/32
 firewall_tailscale_transport_port: "41641"
+
+# Additional health checks for the illustrative emergency-access host.
+health_extra_services:
+  - tailscaled.service
