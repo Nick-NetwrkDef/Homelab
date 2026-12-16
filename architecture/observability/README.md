@@ -17,7 +17,7 @@ Proxmox VE and PBS use an explicit journal retention policy. The [reusable drop-
 
 The Ansible controller can query the three PVE nodes independently of their virtualization workloads. The [read-only health check](../../ansible/playbooks/verify_health.yml) verifies cluster membership and quorum, Corosync connectivity, time synchronization, required services and storage, root filesystem capacity, thin-pool utilization and NVMe health. PBS uses separate manual checks. These checks provide a point-in-time assessment rather than an ongoing guarantee of health.
 
-Native notifications provide alerting independently of a manual health check. PVE and PBS maintain their own notification targets and matchers. The physical-host SMART daemon is configured to notify the local root user; Proxmox can route local system mail using its notification system. The [observability validation record](../../docs/observability-validation.md) distinguishes established delivery tests from the remaining checks. Actual notification destinations and operational output are kept private.
+Native notifications provide alerting independently of a manual health check. PVE and PBS maintain their own notification targets and matchers. The physical-host SMART daemon is configured to notify the local root user; Proxmox can route local system mail using its notification system. The [observability validation record](../../docs/observability-validation.md) documents the delivery evidence and validation scope. Actual notification destinations and operational output are kept private.
 
 ## Related documentation
 

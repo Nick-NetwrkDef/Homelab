@@ -191,7 +191,7 @@ The noninteractive join requires a compatible password-based API authentication 
 
 ### Validation and formation procedure
 
-Syntax, host targeting, task order, standalone preflight and check-mode rejection were tested in the homelab. The offline status-fixture tests were deferred. Runtime API authentication, status parsing, delegation and both formation playbooks subsequently passed during live deployment. The deferred fixture tests mean that the verifier's negative cases have not been exhaustively tested.
+Syntax, host targeting, task order, standalone preflight and check-mode rejection were tested in the homelab. Runtime API authentication, status parsing, delegation and both formation playbooks subsequently passed during live deployment. Offline status-fixture coverage was not established, so the verifier's negative cases have not been exhaustively tested.
 
 The following commands change cluster state when executed normally. The creation playbook does not prompt for confirmation. Only run them after reviewing the code, completing the manual prerequisites, verifying the local inventory and authorizing live deployment. Do not target the example inventory, limit hosts, bypass tasks, override variables or use check mode to simulate formation.
 

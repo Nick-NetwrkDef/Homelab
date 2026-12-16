@@ -66,12 +66,8 @@ The earlier backup-management phase configured and tested native PVE and PBS not
 
 The PBS interface showed an enabled notification target and failure matcher, with the default matcher disabled. The new target-delivery and matcher tests were not recorded in H7; earlier tests remain the delivery evidence. NAS and UniFi native alert delivery and remaining logging settings were not independently verified. No induced hardware, service or backup failure was recorded.
 
-## Acceptance and remaining validation
+## Acceptance scope
 
-The local journal policy is deployed, and the original automated PVE and manual PBS health checks passed. The remaining checks include:
-
-- Test the local root-mail notification path on each PVE host, confirm PBS matcher and target delivery, and review NAS and UniFi notification delivery.
-- Review remaining NAS and UniFi logging settings, audit collection, capacity trends and device-specific health warnings.
-- Continue the deferred recovery exercises recorded in the [backup validation record](proxmox-backup-validation.md).
+The local journal policy is deployed, and the original automated PVE and manual PBS health checks passed. The native notification evidence is limited to the tests and configuration review described above. The [backup validation record](proxmox-backup-validation.md) describes the separately evaluated recovery scope.
 
 The [Ansible procedure](../ansible/README.md#logging-and-health-verification) describes the repeatable checks. Actual deployment values, detailed measurements, identities, notification destinations and operational output remain private.
