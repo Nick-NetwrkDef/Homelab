@@ -25,3 +25,7 @@ maintenance_local_storage_ids:
   - local-lvm
 maintenance_pbs_storage_id: example-backup
 maintenance_pbs_host: "{{ groups['proxmox_seed'][0] }}"
+
+# Illustrative health-check device names. Review and override per host locally.
+health_thin_pool: pve/data
+health_nvme_device: /dev/nvme0

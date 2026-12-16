@@ -15,7 +15,7 @@ chmod 600 ansible/inventories/local/hosts.yml
 git check-ignore -v ansible/inventories/local/hosts.yml
 ```
 
-Replace the illustrative host, firewall, NFS and maintenance variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
+Replace the illustrative host, firewall, NFS, maintenance and health variables with the intended deployment values, set the SSH key path for the operator's own key, and rename the seed's host variable file if its inventory name differs. The copy preserves existing files, so review any existing local overrides. Keep the real inventory, local overrides and SSH credentials outside the tracked files. Never execute automation against the example inventory.
 
 Run Ansible commands from the `ansible/` directory. The project does not select a default inventory, so commands must specify the intended inventory explicitly.
 
@@ -55,6 +55,14 @@ The [registration procedure](../ansible/README.md#shared-nfs-library-registratio
 The [example group variables](../ansible/inventories/example/group_vars/proxmox.yml) include required local storage IDs, the PBS storage ID and the inventory hostname of the PBS VM host. Set these and the shared library ID in the ignored local inventory. Keep the actual NFS protocol option, deployment dependencies, backup configuration and operational output private. The NFS protocol field is intentionally empty in the tracked example and must be set before new registration.
 
 Follow the [maintenance procedure](../ansible/README.md#package-maintenance). Use the full cluster for audit and planning, select one node for installation and provide approval only after reviewing the transaction and the manual prerequisites. Reboots, guest changes and recovery require separate operator decisions.
+
+## Logging and health configuration
+
+The [journal retention drop-in](../ansible/files/90-homelab-retention.conf) is a reusable example policy. Review capacity and retention requirements before applying it using the [logging and health procedure](../ansible/README.md#logging-and-health-verification).
+
+The health playbook uses the existing illustrative maintenance and shared-library storage variables, and the example group variables identify the thin pool and NVMe device to verify. Override these values in the ignored local inventory, including per-host device names when necessary. Specify node-specific additional services in local host variables. Keep actual storage identifiers, hardware identifiers, log output and notification destinations outside the repository.
+
+Use the read-only health playbook with the full authorized three-node inventory and verify PBS separately. Applying the logging policy and sending test notifications require separate live authorization.
 
 ## Other infrastructure configuration
 
