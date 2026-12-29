@@ -45,6 +45,23 @@ Start with unrelated zones blocked. Add narrow exceptions and allow the correspo
 
 The PVE nftables firewall drops unsolicited inbound traffic by default and allows outbound traffic. Proxmox generates management, cluster and protocol exceptions. Inspect the effective rules alongside the configured ones. [Roll out host filtering](../../docs/proxmox-setup.md#enable-the-host-firewall) one node at a time. Guest filtering is separate.
 
+## Plan an automation network
+
+An infrastructure controller has access to the Proxmox API and to the guests it configures. Give it a separate VLAN so application guests do not inherit those privileges. This is a planned addition in Phase 4; the current example inventory does not configure it.
+
+For example, use an unused VLAN 140, subnet `10.200.140.0/24`, gateway `10.200.140.1` and controller address `10.200.140.25`. These follow the illustrative addressing convention above. Select your own non-overlapping VLAN and subnet, set static infrastructure addresses outside the DHCP allocation, and configure DNS. Allow the tagged VLAN on the hypervisor ports that host the controller. Keep Management native.
+
+| Source | Destination and purpose |
+| --- | --- |
+| Approved administrator | Controller SSH on TCP 22 |
+| Controller | PVE management API on TCP 8006 with verified TLS |
+| Controller | Explicitly managed guest addresses on TCP 22 for Ansible |
+| Controller | Approved DNS, time, source control, state storage and package services |
+
+Allow return traffic, restrict unrelated inter-VLAN connections and apply both gateway and relevant host or guest filtering. Routine API provisioning should not need hypervisor SSH. Add an exception only if a specific operation requires it and review how it is authenticated.
+
+For a first provisioning test, use a trusted disposable guest on Services (example VLAN 60); do not use it as an untrusted security lab target. Verify the guest VLAN is permitted on the target switch port and authorize SSH from the controller's administrative workstation to that guest. Confirm unused addresses before creating it. Leave Kubernetes network setup to Phase 5. See the [provisioning architecture](../provisioning/README.md) for the controller's deployment sequence.
+
 ## Remote administration
 
 Restrict Tailscale emergency access to an approved administrator and the seed's management ports. Give PBS its own overlay identity, limit inbound administration and keep backup traffic on the storage LAN. Review peer permissions, approved routes, any WireGuard paths and the destination firewall. An overlay may bypass the routed VLAN policy. It still depends on a running endpoint, so retain console access.
