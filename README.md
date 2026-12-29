@@ -2,7 +2,7 @@
 
 I built this lab to run applications and learn how to rebuild them when a machine fails. Three Proxmox VE hosts share configuration and cluster membership. Each guest runs from one host's SSD. That choice keeps the NAS out of the path for normal disk I/O, but recovering a guest after losing its host takes a restore.
 
-**Phase 3 is complete.** The cluster has named administrators, MFA, host firewalls, a shared media library, scheduled backups, local logging and a rolling update procedure. **Phase 4 is next** and covers guest provisioning.
+**Phase 3 is complete.** The cluster has named administrators, MFA, host firewalls, a shared media library, scheduled backups, local logging and a rolling update procedure. **Phase 4A (provisioning architecture) is complete; 4B is next.** The [provisioning design](architecture/provisioning/README.md) sets the standards for new guests. Provisioning infrastructure is planned, and the current API token still has audit access only.
 
 ```mermaid
 flowchart TB
@@ -37,7 +37,7 @@ Start with the [configuration conventions](docs/configuration.md). All addresses
 | 1. Infrastructure | Complete | Configure UniFi, standalone hosts, NAS and recovery paths. |
 | 2. Cluster | Complete | Form a three-member Corosync cluster with Ansible. |
 | 3. Security and management | Complete | Control access and establish repeatable maintenance, backup and health checks. |
-| 4. Provisioning | Next | OpenTofu creates guests, cloud-init initializes supported images and Ansible configures services. The current API token has audit access only. |
+| 4. [Provisioning](architecture/provisioning/README.md) | In progress | OpenTofu creates guests, cloud-init initializes them, Ansible configures services and a controlled pipeline manages changes. |
 | 5. Kubernetes | Planned | Run three K3s control-plane VMs with embedded etcd and Cilium networking. |
 | 6. Workload security | Planned | Apply Cilium policies, inspect flows with Hubble and evaluate Tetragon. |
 | 7. Applications | Planned | Place NetworkWatch, n8n, agents and supporting services in Kubernetes or standalone guests according to their requirements. |
