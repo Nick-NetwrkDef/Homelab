@@ -1,6 +1,6 @@
 # Infrastructure provisioning
 
-Now that the cluster is formed and secured, I want to create new guests consistently from code. Phase 4A defines the architecture; state storage, templates, provisioning permissions, and the automation controller are planned. All names, IDs, addresses and resource allocations below are examples. Keep real deployment inputs outside the public repository.
+Now that the cluster is formed and secured, I want to create new guests consistently from code. Phase 4A defines the architecture, and the [OpenTofu sandbox foundation](../../opentofu/README.md) provides the first root module. Remote state integration, templates, provisioning permissions and the automation controller remain pending. All names, IDs, addresses and resource allocations below are examples. Keep real deployment inputs outside the public repository.
 
 ## Give each tool one responsibility
 
@@ -101,7 +101,7 @@ Use GitHub Actions OIDC for short-lived AWS credentials and restrict trust to au
 | Stage | Scope and acceptance |
 | --- | --- |
 | 4A | Provisioning architecture and decisions complete |
-| 4B | Bootstrap the independent AWS backend, pin OpenTofu and provider, verify TLS and state locking/recovery |
+| 4B | In progress: [project foundation](../../opentofu/README.md) established; configure the remote backend and verify TLS, state locking and recovery next |
 | 4C | Define and test least-privilege provisioning access |
 | 4D | Prepare and validate Ubuntu cloud-image templates |
 | 4E | Plan, provision, modify, detect drift, destroy and recreate a disposable VM |
@@ -109,4 +109,4 @@ Use GitHub Actions OIDC for short-lived AWS credentials and restrict trust to au
 | 4G | Deploy the automation controller, configure its restricted network access and implement the controlled pipeline and drift detection |
 | 4H | Verify recovery, backup selection and readiness for Kubernetes |
 
-Start with 4B; do not assume the planned components above already exist.
+Start with the [OpenTofu foundation](../../opentofu/README.md) and complete remote backend integration before proceeding to 4C; do not assume the planned components above already exist.
