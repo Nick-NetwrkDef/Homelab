@@ -2,7 +2,7 @@
 
 I built this lab to run applications and learn how to rebuild them when a machine fails. Three Proxmox VE hosts share configuration and cluster membership. Each guest runs from one host's SSD. That choice keeps the NAS out of the path for normal disk I/O, but recovering a guest after losing its host takes a restore.
 
-**Phase 3 is complete.** The cluster has named administrators, MFA, host firewalls, a shared media library, scheduled backups, local logging and a rolling update procedure. **Phase 4A (provisioning architecture) is complete; 4B is next.** The [provisioning design](architecture/provisioning/README.md) sets the standards for new guests. Provisioning infrastructure is planned, and the current API token still has audit access only.
+**Phase 3 is complete.** The cluster has named administrators, MFA, host firewalls, a shared media library, scheduled backups, local logging and a rolling update procedure. **Phase 4B is in progress.** The [provisioning design](architecture/provisioning/README.md) and [OpenTofu sandbox foundation](opentofu/README.md) establish the standards and initial project structure for new guests. Remote state integration and write-enabled provisioning are still pending.
 
 ```mermaid
 flowchart TB
