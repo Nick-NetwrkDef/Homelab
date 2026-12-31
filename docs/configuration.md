@@ -8,7 +8,7 @@ Every branch, commit, PR, screenshot and workflow log here is public. Publish re
 | --- | --- | --- |
 | Ansible | [Example inventory](../ansible/inventories/example/hosts.yml), plays, configuration and dependency locks | Actual inventories, host and group overrides, keys and vault passwords |
 | Network and storage | Logical topology, access rules and [recovery instructions](proxmox-backup-recovery.md) | Addresses, export options, endpoint and bucket names, job settings, appliance exports, encrypted archives and checksums |
-| OpenTofu | Reusable modules, variable definitions, lockfiles and examples | Credentials, variable values, state and saved plans |
+| OpenTofu | [Stack foundations](../opentofu/README.md), reusable modules, variable definitions, lockfiles and examples | Actual endpoints, credentials, variable values, backend identifiers, state and saved plans |
 | Kubernetes and applications | Manifests, policies and environment templates | Kubeconfigs, deployment overlays, environment files and secrets, including base64 values |
 
 Follow [controller setup](../ansible/README.md#set-up-the-controller) to copy the example to `ansible/inventories/local/`. Set the real values only there and keep a protected backup. Store credentials and recovery keys independently. The [ignore rules](../.gitignore) have no effect on files Git already tracks.
